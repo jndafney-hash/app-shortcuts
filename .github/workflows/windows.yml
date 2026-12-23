@@ -1,0 +1,19 @@
+name: Windows
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the way a user would
+        shell: cmd
+        run: Install.cmd /quiet
+      - name: Build tests
+        shell: cmd
+        run: '"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /langversion:5 /out:tests.exe /main:Tests /resource:src\Launcher.cs,Launcher.cs /r:Microsoft.CSharp.dll src\Core.cs src\Native.cs src\Ui.cs tests\Tests.cs'
+      - name: Run tests
+        shell: cmd
+        run: tests.exe
