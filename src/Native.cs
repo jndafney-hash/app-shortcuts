@@ -81,6 +81,18 @@ namespace AppShortcuts
         [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
         static extern int AssocQueryString(int flags, int what, string extension, string extra, StringBuilder result, ref int length);
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern int GetFileAttributes(string file);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool DeleteFile(string file);
+
+        /// <summary>True if Windows marked a file as downloaded from the internet.</summary>
+        public static bool IsBlocked(string file) { return Windows && GetFileAttributes(file + ":Zone.Identifier") != -1; }
+        public static void Unblock(string file)
+        {
+            if (IsBlocked(file) && !DeleteFile(file + ":Zone.Identifier")) throw new UserError("Windows would not let it be marked as safe:\n" + file);
+        }
+
         static bool Windows { get { return Environment.OSVersion.Platform == PlatformID.Win32NT; } }
 
         public static void WriteLink(string link, string exe, string description)

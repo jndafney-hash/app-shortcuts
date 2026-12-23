@@ -29,8 +29,15 @@ buttons do; you can also tap it.
 
 - **From GitHub** lists the Windows apps in the public repositories of a GitHub account. Check the ones you want and choose
   **Download**: each gets a shortcut. No sign-in needed. It takes `.exe` and `.zip` files from each repository's newest release
-  that has one; installers are left out. Downloads are kept in `C:\Users\<you>\AppShortcuts\GitHub`.
-- **Winhanced** (Menu button) can make a report of how Winhanced stores its apps, with names of files and fields only.
+  that has one; installers are left out. A card on the home page tells you when one of them has a newer version. Downloads are kept in `C:\Users\<you>\AppShortcuts\GitHub`.
+- **Fix it** (select a shortcut) checks why it doesn't open: something moved, needs administrator, waits for an answer in a hidden
+  window, was blocked, and more. It says what it will change before it does. **More > Check all shortcuts** looks at all of them.
+- **Last run** shows whether a script finished or failed. For hidden scripts it also shows what the script said, except for
+  "Administrator" ones. A tile with **!** needs a look.
+- **New shortcut > Website** opens a site full screen without browser bars, with the sign-ins you already have in Edge.
+- **Pin**, **Move** and **Group** keep the home page tidy.
+- **More > Back up** puts shortcuts, icons and scripts in one file; **Restore** adds them again, also on another device.
+- **More > Winhanced** can make a report of how Winhanced stores its apps, with names of files and fields only.
 - **Find something to open** (in New shortcut) lists what is on the device: apps, programs, scripts, shortcuts and more.
   **Y** searches by name or type, **X** picks a type and explains each one. Hidden files, the Windows folder, and the
   pictures and documents that belong to installed games and programs are left out.

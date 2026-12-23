@@ -25,7 +25,11 @@ namespace AppShortcuts
         public RunMode Mode;
         public ScriptWindow Window = ScriptWindow.Hide; // saved shortcuts always have their own value
 
+        public string Group = "";   // heading on the home page
+        public bool Pinned;         // comes first
+
         public string FileName { get { return Names.Safe(Name); } }
+        public Entry Copy() { return (Entry)MemberwiseClone(); }
     }
 
     public static class Names
@@ -58,6 +62,15 @@ namespace AppShortcuts
     {
         public string File, Args = "", WorkDir = "";
         public bool Hidden;
+        public bool Script;         // ends when the work is done, so how it went can be told
+        public string Capture = ""; // for a hidden script: cmd.exe arguments to which "> file" can be added
+
+        public static bool IsScript(string target)
+        {
+            string t = Environment.ExpandEnvironmentVariables(target.Trim().Trim('"'));
+            if (IsUri(t)) return false;
+            return Array.IndexOf(new[] { ".bat", ".cmd", ".ps1", ".vbs", ".js", ".wsf" }, Path.GetExtension(t).ToLowerInvariant()) >= 0;
+        }
 
         public static bool IsUri(string t)
         {
@@ -127,17 +140,21 @@ namespace AppShortcuts
             c.Args = args;
             string tail = args.Length > 0 ? " " + args : "";
             bool stay = e.Window == ScriptWindow.StayOpen;
+            c.Script = IsScript(t);
             if (ext == ".bat" || ext == ".cmd")
             {
                 c.File = Path.Combine(sys, "cmd.exe");
                 c.Args = (stay ? "/s /k " : "/s /c ") + "\"\"" + t + "\"" + tail + "\"";
                 c.Hidden = e.Window == ScriptWindow.Hide;
+                if (c.Hidden) c.Capture = "/s /c \"\"" + t + "\"" + tail;
             }
             else if (ext == ".ps1")
             {
                 c.File = Path.Combine(Path.Combine(sys, "WindowsPowerShell\\v1.0"), "powershell.exe");
                 c.Args = "-NoProfile -ExecutionPolicy Bypass " + (stay ? "-NoExit " : "") + "-File \"" + t + "\"" + tail;
                 c.Hidden = e.Window == ScriptWindow.Hide;
+                // Going through cmd would change what these mean.
+                if (c.Hidden && args.IndexOfAny("%&|<>^".ToCharArray()) < 0) c.Capture = "/s /c \"\"" + c.File + "\" " + c.Args;
             }
             else if (ext == ".vbs" || ext == ".js" || ext == ".wsf")
             {
@@ -303,6 +320,30 @@ namespace AppShortcuts
         public string IconOf(Entry e) { return Path.Combine(DirOf(e), "icon.ico"); }
         public string LinkOf(Entry e) { return Path.Combine(StartMenu, e.FileName + ".lnk"); }
 
+        /// <summary>Where the launcher of a script writes down how it went.</summary>
+        public string LogOf(Entry e) { return Path.Combine(Path.Combine(Root, "Logs"), e.FileName); }
+
+        /// <summary>
+        /// Launchers made by an older version can't tell how a script went, so make them again. The admin tasks stay as they are.
+        /// </summary>
+        public void Refresh()
+        {
+            string mark = Path.Combine(Root, "launchers.txt");
+            if (File.Exists(mark) && File.ReadAllText(mark) == "2") return;
+            foreach (Entry e in Entries.ToArray())
+            {
+                if (e.Mode == RunMode.AdminSilent || !Command.IsScript(e.Target) || !File.Exists(ExeOf(e)) || !File.Exists(IconOf(e))) continue;
+                string tmp = Path.Combine(Path.GetTempPath(), "AppShortcuts-" + Guid.NewGuid().ToString("N") + ".exe");
+                try { Compile(e, Command.Resolve(e), IconOf(e), tmp); File.Copy(tmp, ExeOf(e), true); }
+                catch (Exception) { } // it keeps working as it did
+                finally { try { File.Delete(tmp); } catch (Exception) { } }
+            }
+            File.WriteAllText(mark, "2");
+        }
+
+        /// <summary>Call after changing the order, the groups or the pins.</summary>
+        public void Arranged() { Store(); }
+
         /// <summary>Creates an entry, or replaces old with it. Nothing on disk changes until the risky steps are done.</summary>
         public void Save(Entry e, Entry old, Bitmap icon)
         {
@@ -355,6 +396,7 @@ namespace AppShortcuts
             File.Delete(ExeOf(e));
             File.Delete(IconOf(e));
             if (Directory.GetFileSystemEntries(DirOf(e)).Length == 0) Directory.Delete(DirOf(e));
+            try { if (Directory.Exists(LogOf(e))) Directory.Delete(LogOf(e), true); } catch (Exception) { } // still running
         }
 
         string LinkOfIfAny(Entry e)
@@ -380,7 +422,7 @@ namespace AppShortcuts
             return b.Append('"').ToString();
         }
 
-        static void Compile(Entry e, Command c, string ico, string exe)
+        void Compile(Entry e, Command c, string ico, string exe)
         {
             string src;
             using (StreamReader r = new StreamReader(typeof(Library).Assembly.GetManifestResourceStream("Launcher.cs")))
@@ -391,6 +433,8 @@ namespace AppShortcuts
                 .Replace("@@ARGS@@", Literal(c.Args))
                 .Replace("@@WORKDIR@@", Literal(c.WorkDir))
                 .Replace("@@TASK@@", Literal(e.Mode == RunMode.AdminSilent ? Tasks.Folder + "\\" + e.FileName : ""))
+                .Replace("@@LOG@@", Literal(c.Script && e.Mode != RunMode.AdminSilent ? LogOf(e) : ""))
+                .Replace("@@CAPTURE@@", Literal(e.Mode == RunMode.Normal ? c.Capture : ""))
                 .Replace("@@HIDDEN@@", c.Hidden ? "true" : "false")
                 .Replace("@@ELEVATE@@", e.Mode == RunMode.AdminPrompt ? "true" : "false");
             CompilerParameters p = new CompilerParameters(new[] { "System.dll", "System.Windows.Forms.dll" }, exe);
@@ -484,6 +528,41 @@ namespace AppShortcuts
                 catch (FileNotFoundException) { }
         }
 
+        /// <summary>How each task's last run went. Empty if there are none.</summary>
+        public static Dictionary<string, Run> Results()
+        {
+            Dictionary<string, Run> all = new Dictionary<string, Run>(StringComparer.OrdinalIgnoreCase);
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return all;
+            try
+            {
+                dynamic service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true));
+                service.Connect();
+                foreach (dynamic t in service.GetFolder(Folder).GetTasks(1))
+                {
+                    Run r = new Run();
+                    r.Code = (int)t.LastTaskResult;
+                    r.Start = (DateTime)t.LastRunTime;
+                    r.Running = (int)t.State == 4;
+                    if (r.Start.Year > 2000 && r.Code != 267011) all[(string)t.Name] = r; // 267011: has not run
+                }
+            }
+            catch (Exception) { }
+            return all;
+        }
+
+        public static bool Exists(string name)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return true;
+            try
+            {
+                dynamic service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true));
+                service.Connect();
+                service.GetFolder(Folder).GetTask(name);
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
         public static string Xml(Command c, string sid)
         {
             string file = c.File, args = c.Args;
@@ -494,7 +573,7 @@ namespace AppShortcuts
                 // Start-Process would treat [ and ] in a path as wildcards, so start it through .NET.
                 string ps = "$p = New-Object Diagnostics.ProcessStartInfo " + Quote(file) + ", " + Quote(args)
                     + "; $p.WorkingDirectory = " + Quote(c.WorkDir)
-                    + "; $p.WindowStyle = 'Hidden'; [void][Diagnostics.Process]::Start($p)";
+                    + "; $p.WindowStyle = 'Hidden'; $r = [Diagnostics.Process]::Start($p); $r.WaitForExit(); exit $r.ExitCode";
                 args = "--headless " + Path.Combine(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell\\v1.0"), "powershell.exe")
                     + " -NoProfile -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(ps));
                 file = Path.Combine(Environment.SystemDirectory, "conhost.exe");

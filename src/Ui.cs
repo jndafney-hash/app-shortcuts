@@ -60,6 +60,7 @@ namespace AppShortcuts
         public readonly PageView View = new PageView();
         readonly Page home = new Page();
         Item notice;            // about updates, on top of the home page
+        Item appsNotice;        // the same for apps from GitHub
         bool checking, updating;
         DateTime checkedAt;     // when it last looked for updates
 
@@ -86,7 +87,7 @@ namespace AppShortcuts
             home.Key(Nav.Back, "Close", AskClose);
             home.Key(Nav.X, "Check for updates", delegate { CheckForUpdate(true); });
             home.Key(Nav.Y, "New shortcut", New);
-            home.Key(Nav.Start, "Winhanced", ShowWinhanced);
+            home.Key(Nav.Start, "More", More);
             if (updated) Notice("Updated to version " + Updater.Installed, "Your shortcuts were kept. Select to hide this.", ClearNotice);
             View.Push(home);
             home.Selected = Math.Min(home.Items.Count - 1, notice == null ? 0 : 1);
@@ -94,12 +95,13 @@ namespace AppShortcuts
             Shown += delegate
             {
                 View.Focus();
-                InBackground(delegate { Updater.CleanUp(lib.EditorExe); }, delegate { });
+                InBackground(delegate { Updater.CleanUp(lib.EditorExe); lib.Refresh(); }, delegate { });
                 CheckForUpdate(false);
             };
             Activated += delegate
             {
                 View.Listen(true);
+                if (View.Top == home) { Home(); View.Relayout(); } // a script may have ended meanwhile
                 // A handheld sleeps rather than closing programs, so look again when it comes back.
                 if (checkedAt != DateTime.MinValue && DateTime.UtcNow - checkedAt > TimeSpan.FromHours(1)) CheckForUpdate(false);
             };
@@ -141,25 +143,61 @@ namespace AppShortcuts
             Item was = home.Current;
             home.Items.Clear();
             if (notice != null) home.Items.Add(notice);
+            if (appsNotice != null) home.Items.Add(appsNotice);
             Item add = home.Add("New shortcut", "", New);
             add.Cells = 1;
             Item get = home.Add("From GitHub", "", ShowGitHub);
             get.Cells = 1;
             get.Sign = "\u2193";
-            foreach (Entry each in lib.Entries)
-            {
-                Entry e = each;
-                Item i = home.Add(e.Name, "", delegate { Actions(e); });
-                i.Cells = 1;
-                try { using (Bitmap b = Icons.ReadSaved(lib.IconOf(e))) i.Picture = Icons.Square(b, 168); }
-                catch (Exception) { i.Picture = new Bitmap(1, 1); }
-            }
+            Dictionary<string, Run> tasks = lib.Entries.Exists(delegate(Entry e) { return e.Mode == RunMode.AdminSilent; }) ? Tasks.Results() : null;
+            Tiles(home, tasks, null, Actions);
             // Things come and go above, so stay on the same item and not on the same place.
             if (was != null)
             {
                 int same = home.Items.FindIndex(delegate(Item i) { return i == was || (i.Cells > 0 && was.Cells > 0 && i.Title == was.Title); });
                 home.Selected = same >= 0 ? same : Math.Max(0, Math.Min(home.Selected, home.Items.Count - 1));
+                if (home.Current.Header) home.Selected++;
             }
+        }
+
+        /// <summary>The shortcuts in the order they are shown: pinned ones, then those without a group, then each group.</summary>
+        void Tiles(Page p, Dictionary<string, Run> tasks, Entry except, Action<Entry> go)
+        {
+            foreach (Entry e in lib.Entries) if (e.Pinned && e != except) Tile(p, tasks, e, go);
+            List<string> groups = Groups();
+            groups.Insert(0, "");
+            foreach (string g in groups)
+            {
+                List<Entry> inside = lib.Entries.FindAll(delegate(Entry e) { return !e.Pinned && e != except && Names.Same(e.Group, g); });
+                if (inside.Count == 0) continue;
+                if (g != "") p.Add(g, "", null).Header = true;
+                foreach (Entry e in inside) Tile(p, tasks, e, go);
+            }
+        }
+
+        void Tile(Page p, Dictionary<string, Run> tasks, Entry e, Action<Entry> go)
+        {
+            Item i = p.Add(e.Name, "", delegate { go(e); });
+            i.Cells = 1;
+            try { using (Bitmap b = Icons.ReadSaved(lib.IconOf(e))) i.Picture = Icons.Square(b, 168); }
+            catch (Exception) { i.Picture = new Bitmap(1, 1); }
+            Run r = Run.Of(lib, e, tasks);
+            if ((r != null && r.Failed) || !File.Exists(lib.ExeOf(e)) || Gone(e)) i.Badge = "!";
+            else if (e.Pinned) i.Badge = "\u2605";
+        }
+
+        static bool Gone(Entry e)
+        {
+            string t = Environment.ExpandEnvironmentVariables(e.Target.Trim().Trim('"'));
+            return !Command.IsUri(t) && Path.IsPathRooted(t) && !File.Exists(t) && !Directory.Exists(t);
+        }
+
+        List<string> Groups()
+        {
+            List<string> l = new List<string>();
+            foreach (Entry e in lib.Entries)
+                if (e.Group != "" && !l.Exists(delegate(string s) { return Names.Same(s, e.Group); })) l.Add(e.Group);
+            return l;
         }
 
         void SelectHome(string name)
@@ -172,10 +210,25 @@ namespace AppShortcuts
             Page p = new Page();
             p.Title = e.Name;
             string path = RealPath(e.Target);
-            p.Text = "Opens: " + Finder.Describe(e.Target, path) + "\nRuns as: " + Modes[(int)e.Mode];
+            string site = Web.AddressOf(e);
+            p.Text = "Opens: " + (site != null ? "Website\n" + site : Finder.Describe(e.Target, path)) + "\nRuns as: " + Modes[(int)e.Mode];
             p.Add("Open", "Try it, just as a launcher would", delegate { Try(e); });
             p.Add("Edit", "Name, icon, what it opens, administrator", delegate { View.PopTo(home); Edit(e, e); });
-            Copy(p, Command.IsUri(path) ? "Copy the link it opens" : "Copy the path of what it opens", path);
+            p.Add("Fix it", "Doesn't open, or not the way it should? This finds out why", delegate { Fix(e); });
+            if (Command.IsScript(e.Target))
+            {
+                Item last = p.Add("Last run", "", delegate { LastRun(e); });
+                p.Shown = delegate
+                {
+                    Run r = Run.Of(lib, e, e.Mode == RunMode.AdminSilent ? Tasks.Results() : null);
+                    last.Detail = r == null ? "Not run yet" : r.Summary;
+                };
+            }
+            p.Add(e.Pinned ? "Unpin" : "Pin to the front", "", delegate { e.Pinned = !e.Pinned; Arranged(e); });
+            p.Add("Move", "Change the order", delegate { MoveTile(e); });
+            p.Add("Group", e.Group == "" ? "None" : e.Group, delegate { ChooseGroup(e); });
+            if (site != null) Copy(p, "Copy the address", site);
+            else Copy(p, Command.IsUri(path) ? "Copy the link it opens" : "Copy the path of what it opens", path);
             Copy(p, "Copy the path of this shortcut", lib.ExeOf(e));
             p.Add("Delete", "The program or script it opens is not touched", delegate
             {
@@ -194,6 +247,219 @@ namespace AppShortcuts
         {
             try { using (Process.Start(lib.ExeOf(e))) { } }
             catch (Exception x) { Tell("Could not open it", x.Message); }
+        }
+
+        // ---- Order ----
+
+        void Arranged(Entry e)
+        {
+            lib.Arranged();
+            View.PopTo(home);
+            SelectHome(e.Name);
+            View.Relayout();
+            View.Reveal();
+        }
+
+        void MoveTile(Entry e)
+        {
+            Page p = new Page();
+            p.Title = "Move " + e.Name;
+            p.Text = "Choose the tile that it should go in front of.";
+            Tiles(p, null, e, delegate(Entry to)
+            {
+                e.Group = to.Group;
+                e.Pinned = to.Pinned;
+                lib.Entries.Remove(e);
+                lib.Entries.Insert(lib.Entries.IndexOf(to), e);
+                Arranged(e);
+            });
+            p.Add("At the end", "", delegate { lib.Entries.Remove(e); lib.Entries.Add(e); Arranged(e); });
+            if (p.Current.Header) p.Selected++;
+            View.Push(p);
+        }
+
+        void ChooseGroup(Entry e)
+        {
+            Page p = new Page();
+            p.Title = "Group for " + e.Name;
+            p.Text = "Groups get a heading on the home page. Pinned shortcuts stay at the front.";
+            Action<string> set = delegate(string g) { e.Group = g; Arranged(e); };
+            p.Add("None", "", delegate { set(""); });
+            foreach (string g in Groups()) p.Add(g + (Names.Same(g, e.Group) ? "  \u2713" : ""), "", delegate { set(g); });
+            p.Add("New group", "", delegate { Type("Name of the group", "", delegate(string s) { if (s.Trim() != "") set(s.Trim()); }); }).Accent = true;
+            View.Push(p);
+        }
+
+        // ---- What went wrong ----
+
+        void LastRun(Entry e)
+        {
+            Run r = Run.Of(lib, e, Tasks.Results());
+            Page p = new Page();
+            p.Title = "Last run";
+            string said = r == null ? null : r.Output;
+            p.Text = r == null ? "This script has not run yet, or not since App Shortcuts can tell." : r.Summary
+                + (said == "" ? "\nIt didn't say anything." : said != null ? "" : e.Mode == RunMode.Normal && e.Window != ScriptWindow.Hide ? "\nWhat it says is shown in its own window."
+                    : "\nWindows doesn't pass on what administrator scripts say. To read it, set Script window to Stay open when finished.");
+            p.Add("Run it now", "", delegate { Try(e); });
+            if (!string.IsNullOrEmpty(said)) { Lines(p, "It said", said); }
+            p.Key(Nav.Y, "Look again", delegate { View.Pop(); LastRun(e); });
+            View.Push(p);
+        }
+
+        /// <summary>Long text in pieces, so that it can be scrolled with a controller. Pressing one copies it all.</summary>
+        void Lines(Page p, string title, string text)
+        {
+            string[] lines = text.Split('\n');
+            for (int n = 0; n < lines.Length; n += 12)
+                p.Add(lines.Length <= 12 ? title : title + ", part " + (n / 12 + 1), string.Join("\n", lines, n, Math.Min(12, lines.Length - n)), delegate
+                {
+                    try { Clipboard.SetText(text); Tell("Copied", ""); } catch (Exception x) { Tell("Could not copy it", x.Message); }
+                }).Lines = 1000;
+        }
+
+        void Fix(Entry e)
+        {
+            List<Problem> found = null;
+            Background("Checking " + e.Name + "\u2026", "If something has moved, looking for it can take a minute.", delegate
+            {
+                found = Doctor.Check(lib, e, delegate(string name) { return Finder.Locate(name, lib.Root); });
+            }, delegate(Exception error)
+            {
+                if (error != null) Tell("Could not check it", error.Message); else ShowProblems(e, found);
+            });
+        }
+
+        public void ShowProblems(Entry e, List<Problem> found)
+        {
+            Page p = new Page();
+            p.Shown = delegate
+            {
+                p.Items.Clear();
+                List<Problem> fixes = found.FindAll(delegate(Problem x) { return x.Fix != null; });
+                p.Title = found.Count == 0 ? "Nothing looks wrong" : found.Count == 1 ? "Found 1 problem" : "Found " + found.Count + " problems";
+                p.Text = found.Count == 0 ? "If it still doesn't work, try one of these." : fixes.Count == 0 ? "This needs you:" : "Choose Fix it to repair " + (fixes.Count == 1 ? "it." : "them.");
+                if (fixes.Count > 0) p.Add("Fix it", "Then try the shortcut again", delegate { Repair(e, fixes); }).Accent = true;
+                foreach (Problem x in found)
+                {
+                    Action go = null;
+                    if (x.Choices != null)
+                        go = delegate
+                        {
+                            Page c = new Page();
+                            c.Title = "Which one is it?";
+                            foreach (string file in x.Choices)
+                                c.Add(Path.GetFileName(file), Path.GetDirectoryName(file), delegate { x.Fix = delegate(Entry n) { n.Target = file; }; View.Pop(); }).Load = delegate { return Icons.Load(file); };
+                            View.Push(c);
+                        };
+                    p.Add(x.Title, x.About + (x.Choices != null ? "\nSelect to choose." : ""), go).Lines = 1000;
+                }
+                if (Command.IsScript(e.Target) && e.Window != ScriptWindow.StayOpen)
+                    p.Add("Show what the script does", "Keeps its window open, so you can read any error", delegate
+                    {
+                        Repair(e, new List<Problem>(new[] { new Problem("", "", delegate(Entry x) { x.Window = ScriptWindow.StayOpen; }) }));
+                    });
+                if (e.Mode == RunMode.Normal && !Command.IsUri(RealPath(e.Target)) && File.Exists(RealPath(e.Target)) && Web.AddressOf(e) == null)
+                    p.Add("Run it as administrator", "Some programs only work that way. Do this only if you trust it", delegate
+                    {
+                        Repair(e, new List<Problem>(new[] { new Problem("", "", delegate(Entry x) { x.Mode = RunMode.AdminSilent; }) }));
+                    });
+                p.Add("Change it yourself", "Name, icon, what it opens, administrator", delegate { View.PopTo(home); Edit(e, e); });
+                p.Add("Copy the details", "To ask someone for help", delegate
+                {
+                    try { Clipboard.SetText(Doctor.Details(lib, e, found)); Tell("Copied", "It has the paths and what the script said last. Read it before you send it to someone."); }
+                    catch (Exception x) { Tell("Could not copy it", x.Message); }
+                });
+            };
+            View.Push(p);
+        }
+
+        void Repair(Entry e, List<Problem> fixes)
+        {
+            Entry n = e.Copy();
+            try
+            {
+                Wait("Fixing\u2026", "Windows may ask for permission. Choose Yes.", delegate
+                {
+                    foreach (Problem x in fixes) x.Fix(n);
+                    Bitmap icon;
+                    try { icon = Icons.ReadSaved(lib.IconOf(e)); } catch (Exception) { try { icon = Icons.Load(IconSource(n.Target)); } catch (Exception) { icon = Web.Letter(n.Name); } }
+                    lib.Save(n, e, icon);
+                });
+            }
+            catch (Exception x) { Tell("Could not fix it", x.Message); return; }
+            View.PopTo(home);
+            SelectHome(n.Name);
+            Page p = new Page();
+            p.Title = "Fixed";
+            p.Text = "Try it now to be sure.";
+            p.Add("Open it now", "", delegate { Try(n); });
+            p.Add("Still not working", "Check again", delegate { View.PopTo(home); Fix(n); });
+            p.Add("Done", "", delegate { View.Pop(); });
+            View.Push(p);
+        }
+
+        void CheckAll()
+        {
+            List<KeyValuePair<Entry, List<Problem>>> bad = new List<KeyValuePair<Entry, List<Problem>>>();
+            Entry[] all = lib.Entries.ToArray();
+            Background("Checking your shortcuts\u2026", "", delegate
+            {
+                foreach (Entry e in all)
+                {
+                    List<Problem> l = Doctor.Check(lib, e, null);
+                    if (l.Count > 0) bad.Add(new KeyValuePair<Entry, List<Problem>>(e, l));
+                }
+            }, delegate(Exception error)
+            {
+                if (error != null) { Tell("Could not check them", error.Message); return; }
+                if (bad.Count == 0) { Tell("All good", "Nothing looks wrong with your shortcuts."); return; }
+                Page p = new Page();
+                p.Title = "These need a look";
+                foreach (KeyValuePair<Entry, List<Problem>> b in bad) p.Add(b.Key.Name, b.Value[0].Title, delegate { View.PopTo(home); Fix(b.Key); });
+                View.Push(p);
+            });
+        }
+
+        // ---- More ----
+
+        void More()
+        {
+            Page p = new Page();
+            p.Title = "More";
+            p.Add("Check all shortcuts", "Finds the ones that can't work and why", CheckAll);
+            p.Add("Back up", "All shortcuts, icons and scripts in one file", BackUp);
+            p.Add("Restore", "From a file made with Back up", RestoreBackup);
+            p.Add("Winhanced", "How to add shortcuts there, and a report for automatic adding", ShowWinhanced);
+            View.Push(p);
+        }
+
+        void BackUp()
+        {
+            PickFile("Where should the backup go?", null, delegate(string dir)
+            {
+                string name = "App Shortcuts backup " + DateTime.Now.ToString("yyyy-MM-dd") + ".zip";
+                try { Backup.Save(lib, Path.Combine(dir, name)); }
+                catch (Exception x) { Tell("Could not save the backup", x.Message); return; }
+                View.PopTo(home);
+                Tell("Backed up", Path.Combine(dir, name) + "\n\nIt has your shortcuts, their icons and the scripts they run. Apps and games are not in it. Before you reset Windows, make sure it is on a USB stick, an SD card or online.");
+            });
+        }
+
+        void RestoreBackup()
+        {
+            PickFile("Choose a backup", new[] { ".zip" }, delegate(string file)
+            {
+                Ask("Restore this backup?", Path.GetFileName(file) + "\n\nShortcuts you already have are kept as they are. Windows asks once for each one that runs as administrator. Only restore a backup you made yourself.", "Restore", delegate
+                {
+                    List<string> problems = new List<string>();
+                    int done = 0;
+                    try { Wait("Restoring\u2026", "", delegate { done = Backup.Restore(lib, file, problems); }); }
+                    catch (Exception x) { Tell("Could not restore it", x.Message); return; }
+                    View.PopTo(home);
+                    Tell(done == 1 ? "Restored 1 shortcut" : "Restored " + done + " shortcuts", string.Join("\n", problems.ToArray()));
+                });
+            });
         }
 
         void AskClose() { Ask("Close App Shortcuts?", "", "Close", Close); }
@@ -242,6 +508,7 @@ namespace AppShortcuts
             p.Add("Installed app", "Anything in the Start menu, Store apps included", delegate { PickApp("Choose an app", delegate(InstalledApp a) { About(a.Name, a.Target, use); }); });
             p.Add("Script or program", "Look through your folders", delegate { PickFile("Choose a file", Programs, delegate(string f) { About(Path.GetFileName(f), f, use); }); });
             p.Add("Folder", "Opens in File Explorer", delegate { PickFile("Choose a folder", null, delegate(string f) { Start(FromFile(f)); }); });
+            p.Add("Website", "Opens full screen, like an app", PickSite);
             p.Add("File Explorer", "", delegate { Start("File Explorer", "explorer.exe", "shell:MyComputerFolder", RunMode.Normal); });
             p.Add("Downloads", "", delegate { Start("Downloads", "%USERPROFILE%\\Downloads", "", RunMode.Normal); });
             p.Add("Task Manager", "", delegate { Start("Task Manager", "taskmgr.exe", "", RunMode.Normal); });
@@ -249,6 +516,36 @@ namespace AppShortcuts
             p.Add("Command Prompt", "As administrator", delegate { Start("Command Prompt", "cmd.exe", "", RunMode.AdminSilent); });
             p.Add("Type a path or link", "Such as steam://rungameid/620", delegate { Type("Path or link", "", delegate(string s) { if (s.Trim() != "") Start("", s.Trim(), "", RunMode.Normal); }); });
             View.Push(p);
+        }
+
+        void PickSite()
+        {
+            Page p = new Page();
+            p.Title = "Which website?";
+            p.Add("Type an address", "Such as example.com", delegate
+            {
+                Type("Address", "", delegate(string s)
+                {
+                    string address = Web.Clean(s);
+                    if (address == null) Tell("That is not a web address", "It should look like example.com"); else MakeSite(Web.NameOf(address), address);
+                });
+            }).Accent = true;
+            for (int n = 0; n < Web.Names.Length; n++)
+            {
+                string name = Web.Names[n], address = Web.Addresses[n];
+                p.Add(name, address, delegate { MakeSite(name, address); });
+            }
+            View.Push(p);
+        }
+
+        void MakeSite(string name, string address)
+        {
+            Bitmap icon = null;
+            Background("Getting its icon\u2026", address, delegate { icon = Web.Icon(address, name); }, delegate
+            {
+                View.PopTo(home);
+                Edit(Web.Shortcut(name, address, Web.Browser()), null, icon ?? Web.Letter(name));
+            });
         }
 
         public static Entry FromFile(string file)
@@ -590,6 +887,7 @@ namespace AppShortcuts
             {
                 if (n == apps.Count)
                 {
+                    if (failed.Count == 0) appsNotice = null;
                     View.PopTo(home);
                     if (done.Count > 0) SelectHome(done[done.Count - 1]);
                     Page p = new Page();
@@ -665,10 +963,7 @@ namespace AppShortcuts
                         catch (Exception x) { Tell("Could not save it", x.Message); }
                     }).Accent = true;
                     r.Add("Copy it", "", delegate { try { Clipboard.SetText(report); Tell("Copied", ""); } catch (Exception x) { Tell("Could not copy it", x.Message); } });
-                    // In pieces, so that it can be scrolled with a controller.
-                    string[] lines = report.Split('\n');
-                    for (int n = 0; n < lines.Length; n += 12)
-                        r.Add("Part " + (n / 12 + 1), string.Join("\n", lines, n, Math.Min(12, lines.Length - n)), null).Lines = 1000;
+                    Lines(r, "Report", report);
                     View.Push(r);
                 });
             });
@@ -686,12 +981,12 @@ namespace AppShortcuts
         static readonly string[] Windows = { "Show while running", "Hide", "Stay open when finished" };
         static readonly string[] WindowDetails = { "The script's window closes when it is done. Choose this if the script asks you something.", "Runs out of sight. A script that asks a question would wait forever.", "So you can read what it says." };
 
-        public void Edit(Entry from, Entry old)
+        public void Edit(Entry from, Entry old) { Edit(from, old, null); }
+        void Edit(Entry from, Entry old, Bitmap given)
         {
-            Entry e = new Entry();
-            e.Name = from.Name; e.Target = from.Target; e.Args = from.Args; e.WorkDir = from.WorkDir; e.Mode = from.Mode; e.Window = from.Window;
-            Bitmap icon = null;     // what the shortcut will get
-            bool custom = false;    // the user picked it, so a new target must not replace it
+            Entry e = from.Copy();
+            Bitmap icon = given;    // what the shortcut will get
+            bool custom = given != null;    // the user picked it, so a new target must not replace it
             bool changed = false;
             if (old != null)
                 try { icon = Icons.ReadSaved(lib.IconOf(old)); custom = true; } catch (Exception) { }
@@ -805,6 +1100,7 @@ namespace AppShortcuts
             p.Text = ToWinhanced + (old == null ? "" : "\nIf you changed the name or icon, remove the old entry there first.");
             p.Add("Done", "", delegate { View.Pop(); });
             p.Add("Open it now", "To check that it works", delegate { Try(e); });
+            p.Add("It didn't open", "Find out why and fix it", delegate { View.PopTo(home); Fix(e); });
             View.Push(p);
         }
 
@@ -834,6 +1130,7 @@ namespace AppShortcuts
             string notes = "";
             checkedAt = DateTime.UtcNow;
             checking = true;
+            CheckApps();
             if (asked) { Notice("Checking for updates\u2026", "", null); ShowNotice(); }
             InBackground(delegate
             {
@@ -850,6 +1147,29 @@ namespace AppShortcuts
                 else return;
                 if (asked) ShowNotice();
             });
+        }
+
+        /// <summary>Puts a card on the home page if an app that came from GitHub has a newer version there.</summary>
+        void CheckApps()
+        {
+            GitHub hub = new GitHub(lib.Root);
+            List<GitHubApp> newer = null;
+            InBackground(delegate { newer = hub.Updates(); }, delegate(Exception error) { if (error == null) ShowNewer(hub, newer); });
+        }
+
+        public void ShowNewer(GitHub hub, List<GitHubApp> newer)
+        {
+            appsNotice = null;
+            if (newer.Count > 0)
+            {
+                string names = string.Join(", ", newer.ConvertAll<string>(delegate(GitHubApp a) { return a.Name; }).ToArray());
+                appsNotice = new Item(newer.Count == 1 ? "New version of " + names : "New versions of " + names, "Select to download and install now.", delegate { Download(hub, newer); });
+                appsNotice.Accent = true;
+            }
+            if (View.Top != home) return;
+            Home();
+            View.Relayout();
+            View.Reveal();
         }
 
         void ShowNotice()

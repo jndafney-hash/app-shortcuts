@@ -18,6 +18,8 @@ static class Launcher
     const string Args = @@ARGS@@;
     const string WorkDir = @@WORKDIR@@;
     const string TaskPath = @@TASK@@;
+    const string Log = @@LOG@@;         // folder for how it went, or empty
+    const string Capture = @@CAPTURE@@; // cmd.exe arguments that can take "> file"
     const bool Hidden = @@HIDDEN@@;
     const bool Elevate = @@ELEVATE@@;
 
@@ -48,8 +50,34 @@ static class Launcher
         p.WorkingDirectory = WorkDir;
         if (Hidden) p.WindowStyle = ProcessWindowStyle.Hidden;
         if (Elevate) p.Verb = "runas";
-        using (Process.Start(p)) { }
+        string output = "";
+        if (Log.Length > 0)
+            try
+            {
+                System.IO.Directory.CreateDirectory(Log);
+                foreach (string f in System.IO.Directory.GetFiles(Log, "output-*.txt"))
+                    try { System.IO.File.Delete(f); } catch (Exception) { } // something it started still has it open
+                if (Capture.Length > 0)
+                {
+                    output = "output-" + DateTime.Now.ToString("yyyyMMddHHmmssfff") + ".txt";
+                    p.FileName = System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe");
+                    p.Arguments = Capture + " > \"" + System.IO.Path.Combine(Log, output) + "\" 2>&1\"";
+                }
+            }
+            catch (Exception) { output = ""; p.FileName = File; p.Arguments = Args; }
+        using (Process s = Process.Start(p))
+        {
+            if (Log.Length == 0 || s == null) return 0;
+            string started = DateTime.Now.ToString("o") + "\r\n" + Process.GetCurrentProcess().Id + "\r\n" + output + "\r\n";
+            Note(started);
+            try { s.WaitForExit(); Note(started + s.ExitCode + "\r\n"); } catch (Exception) { }
+        }
         return 0;
+    }
+
+    static void Note(string text)
+    {
+        try { System.IO.File.WriteAllText(System.IO.Path.Combine(Log, "last.txt"), text); } catch (Exception) { }
     }
 
     static int RunTask()

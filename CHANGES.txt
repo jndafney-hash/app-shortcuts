@@ -1,5 +1,12 @@
 Shown in the editor when an update is offered. Newest first; keep each line short.
 
+1.5.0
+- Fix it: finds out why a shortcut doesn't open and repairs it
+- See how each script's last run went and what it said
+- Websites as full-screen apps
+- New versions of your GitHub apps show on the home page
+- Pin, move and group shortcuts. Back up and restore them
+
 1.4.1
 - New app icon
 

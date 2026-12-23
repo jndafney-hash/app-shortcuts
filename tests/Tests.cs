@@ -307,6 +307,8 @@ static class Tests
         Check("report is useful", t2.Contains("apps: [1 x { name: text, token: text, on: yes/no }]") && t2.Contains("table Apps: Id INTEGER, Path TEXT") && t2.Contains("App Shortcuts is in here"), t2);
         Check("report keeps secrets", !t2.Contains("SECRET") && !t2.Contains("example.com") && !t2.Contains("7656"), t2);
 
+        New(lib, dir, f);
+
         string used = null;
         f.Find(finder, delegate(string target, string name) { used = target + "|" + name; });
         Eq("launchable ones", "5 found.", v.Top.Text);
@@ -344,6 +346,120 @@ static class Tests
             Eq("all reachable", p.Items.Count, seen.Count);
         }
         f.Dispose();
+    }
+
+    // Websites, order, backup and the doctor.
+    static void New(Library lib, string dir, MainForm f)
+    {
+        PageView v = f.View;
+        Page home = v.Top;
+        Eq("address", "https://example.com/", Web.Clean(" example.com "));
+        Eq("address keeps quotes out", "https://example.com/?a=%22b%27", Web.Clean("https://example.com/?a=\"b'"));
+        Check("not addresses", Web.Clean("hello") == null && Web.Clean("a b.com") == null && Web.Clean("file:///c:/x.y") == null && Web.Clean("") == null, "");
+        Eq("site name", "Netflix", Web.NameOf("https://www.netflix.com/browse"));
+        Eq("best icon first", "https://a.com/big.png https://b.com/t.png https://a.com/x/s.ico https://a.com/apple-touch-icon.png https://a.com/favicon.ico", string.Join(" ", Web.IconLinks(
+            "<link rel=\"shortcut icon\" href='s.ico'><link rel=apple-touch-icon href=//b.com/t.png><link rel=icon sizes=192x192 href=\"/big.png\"><link rel=icon href=v.svg><link rel=stylesheet href=a.css>", "https://a.com/x/").ToArray()));
+        Entry site = Web.Shortcut("S", "https://a.com/", "C:\\msedge.exe");
+        Eq("site remembered", "https://a.com/", Web.AddressOf(site));
+
+        string bats = Path.Combine(dir, "doctor");
+        Directory.CreateDirectory(bats);
+        Func<string, string, Entry> script = delegate(string name, string text)
+        {
+            string file = Path.Combine(bats, name + ".bat");
+            File.WriteAllText(file, text);
+            Entry e = E(name, file, "", RunMode.Normal);
+            lib.Save(e, null, Web.Letter(name));
+            return e;
+        };
+        int had = lib.Entries.Count;
+        Entry one = script("One", "@echo hi\r\npause\r\n"), two = script("Two", "net stop thing\r\n"), three = script("Three", "echo fine\r\n");
+        Func<Entry, string, List<Problem>> check = delegate(Entry e, string found) { return Doctor.Check(lib, e, delegate(string n) { return found == null ? new List<string>() : new List<string>(found.Split('|')); }); };
+        Eq("healthy", 0, check(three, null).Count);
+        List<Problem> l = check(one, null);
+        Check("hidden question", l.Count == 1 && l[0].Title.Contains("waits for an answer"), l.Count.ToString());
+        l = check(two, null);
+        Check("needs admin", l.Count == 1 && l[0].Title.Contains("administrator"), l.Count.ToString());
+        Entry c = two.Copy();
+        l[0].Fix(c);
+        Eq("admin fix", RunMode.AdminSilent, c.Mode);
+
+        // A failed run, as the launcher writes it down
+        Directory.CreateDirectory(lib.LogOf(three));
+        File.WriteAllText(Path.Combine(lib.LogOf(three), "output-1.txt"), "Access is denied.\r\n");
+        File.WriteAllLines(Path.Combine(lib.LogOf(three), "last.txt"), new[] { DateTime.Now.ToString("o"), "0", "output-1.txt", "5" });
+        Run run = Run.Of(lib, three, null);
+        Check("failed run", run.Failed && run.Code == 5 && run.Output == "Access is denied.", run.Summary);
+        l = check(three, null);
+        Check("denied last time", l.Count == 1 && l[0].Title.Contains("administrator"), l.Count.ToString());
+        v.PopTo(home);
+        Eq("warning on the tile", "!", home.Items.Find(delegate(Item i) { return i.Title == "Three"; }).Badge);
+        File.WriteAllLines(Path.Combine(lib.LogOf(three), "last.txt"), new[] { DateTime.Now.ToString("o"), "0", "" });
+        Check("stopped run", Run.Of(lib, three, null).Stopped, "");
+        Directory.Delete(lib.LogOf(three), true);
+
+        // Moved: found again, and repaired with the button
+        string moved = Path.Combine(Path.Combine(dir, "pick"), "Three.bat");
+        File.Move(three.Target, moved);
+        l = check(three, null);
+        Check("gone", l.Count == 1 && l[0].Fix == null && l[0].Choices == null, "");
+        Eq("several found", 2, check(three, "a|b")[0].Choices.Count);
+        l = check(three, moved);
+        f.ShowProblems(three, l);
+        Eq("fix is first", "Fix it", v.Top.Current.Title);
+        Go(v, Nav.Select);
+        Eq("fixed", "Fixed", v.Top.Title);
+        three = lib.Entries.Find(delegate(Entry e) { return e.Name == "Three"; });
+        Eq("points to the new place", moved, three.Target);
+        v.PopTo(home);
+        File.Delete(lib.ExeOf(three));
+        l = check(three, null);
+        Check("own file gone", l.Count == 1 && l[0].Title.Contains("own file"), "");
+        f.ShowProblems(three, l); Go(v, Nav.Select); v.PopTo(home);
+        Check("made again", File.Exists(lib.ExeOf(three)), "");
+        three = lib.Entries.Find(delegate(Entry e) { return e.Name == "Three"; });
+
+        // Order and groups
+        Func<string> order = delegate { return string.Join(",", home.Items.FindAll(delegate(Item i) { return Array.IndexOf(new[] { "One", "Two", "Three", "Tools" }, i.Title) >= 0; }).ConvertAll<string>(delegate(Item i) { return i.Title; }).ToArray()); };
+        Eq("order", "One,Two,Three", order());
+        Open(v, "Three"); To(v, "Pin to the front"); Go(v, Nav.Select);
+        Check("pinned", v.Top == home && order() == "Three,One,Two", order());
+        Open(v, "One"); To(v, "Group"); Go(v, Nav.Select); To(v, "New group"); Go(v, Nav.Select);
+        foreach (char ch in "Tools") v.Top.Typed(ch);
+        Go(v, Nav.Start);
+        Check("grouped", v.Top == home && order() == "Three,Two,Tools,One" && home.Items.Find(delegate(Item i) { return i.Title == "Tools"; }).Header, order());
+        Open(v, "Two"); To(v, "Move"); Go(v, Nav.Select);
+        v.Top.Selected = v.Top.Items.FindIndex(delegate(Item i) { return i.Title == "One"; }); Go(v, Nav.Select);
+        Eq("moved into the group", "Three,Tools,Two,One", order());
+        Eq("kept", "Tools", new Library(lib.Root, lib.StartMenu).Entries.Find(delegate(Entry e) { return e.Name == "Two"; }).Group);
+        home.Selected = 0;
+        for (int i = 0; i < 20; i++) { Go(v, Nav.Down); Check("not on a heading", !home.Current.Header, home.Current.Title); if (home.Next(Nav.Down) == home.Selected) break; }
+
+        // Backup to another "device", where one script is missing
+        string zip = Path.Combine(dir, "backup.zip");
+        Backup.Save(lib, zip);
+        File.Delete(one.Target);
+        Library other = new Library(Path.Combine(dir, "other"), Path.Combine(dir, "menu2"));
+        List<string> problems = new List<string>();
+        Eq("restored", lib.Entries.Count, Backup.Restore(other, zip, problems));
+        Entry back = other.Entries.Find(delegate(Entry e) { return e.Name == "One"; });
+        Check("script came along", back.Target.StartsWith(other.Root) && File.ReadAllText(back.Target).StartsWith("@echo hi") && back.Group == "Tools" && problems.Count == 0, back.Target);
+        Eq("not twice", 0, Backup.Restore(other, zip, problems));
+        Eq("says why", lib.Entries.Count, problems.Count);
+        foreach (string n in new[] { "One", "Two", "Three" }) lib.Delete(lib.Entries.Find(delegate(Entry e) { return e.Name == n; }));
+        Eq("all gone again", had, lib.Entries.Count);
+        v.PopTo(home);
+
+        f.ShowNewer(new GitHub(dir), new List<GitHubApp>(new[] { new GitHubApp { Name = "TrailerSaver" } }));
+        Eq("new version card", "New version of TrailerSaver", home.Items[0].Title);
+        f.ShowNewer(new GitHub(dir), new List<GitHubApp>());
+        Eq("card goes away", "New shortcut", home.Items[0].Title);
+    }
+
+    static void Open(PageView v, string tile)
+    {
+        v.Top.Selected = v.Top.Items.FindIndex(delegate(Item i) { return i.Title == tile; });
+        v.Press(Nav.Select);
     }
 
     static void Tap(PageView v, string title)
@@ -490,6 +606,63 @@ static class Tests
         Eq("ps1 via launcher", "x y|" + scripts, WaitFor(Path.Combine(scripts, "ps.txt")));
         lib.Delete(p);
 
+        // How a run went. The program it starts keeps running and must not hold anything up.
+        string failing = Path.Combine(scripts, "fail.bat"), failing1 = Path.Combine(scripts, "fail.ps1");
+        File.WriteAllText(failing, "@echo off\r\necho out %~1\r\necho err 1>&2\r\nstart \"\" /b ping -n 20 127.0.0.1\r\nexit /b 3\r\n");
+        File.WriteAllText(failing1, "param($a)\r\nWrite-Output \"got $a\"\r\nthrow 'broken'\r\n");
+        foreach (ScriptWindow w in new[] { ScriptWindow.Hide, ScriptWindow.Show })
+        {
+            Entry x = E("Fails " + w, failing, "\"a b\"", RunMode.Normal);
+            x.Window = w;
+            lib.Save(x, null, red);
+            for (int again = 0; again < 2; again++)
+            {
+                using (Process q = Process.Start(lib.ExeOf(x))) Check("launcher ends with the script, " + w, q.WaitForExit(10000), "");
+                Run r = Run.Of(lib, x, null);
+                Check("exit code, " + w, r != null && r.Failed && r.Code == 3, r == null ? "none" : r.Summary);
+                if (w == ScriptWindow.Hide) Check("what it said", r.Output.StartsWith("out a b\nerr"), r.Output);
+            }
+            foreach (Process q in Process.GetProcessesByName("ping")) q.Kill();
+            Thread.Sleep(300);
+            lib.Delete(x);
+        }
+        Entry y = E("Fails PS", failing1, "\"c d\"", RunMode.Normal);
+        lib.Save(y, null, red);
+        using (Process q = Process.Start(lib.ExeOf(y))) q.WaitForExit(20000);
+        Run ry = Run.Of(lib, y, null);
+        Check("PowerShell error", ry != null && ry.Code == 1 && ry.Output.StartsWith("got c d") && ry.Output.Contains("broken"), ry == null ? "none" : ry.Summary + ry.Output);
+        Process.Start(new ProcessStartInfo("cmd.exe", "/c \"echo [ZoneTransfer]>\"" + failing1 + ":Zone.Identifier\"\"") { UseShellExecute = false }).WaitForExit();
+        Check("from the internet", Native.IsBlocked(failing1), "");
+        Native.Unblock(failing1);
+        Check("unblocked", !Native.IsBlocked(failing1) && File.Exists(failing1), "");
+        lib.Delete(y);
+
+        string browser = Web.Browser();
+        Console.WriteLine("      browser: " + browser);
+        if (browser != null)
+        {
+            Entry s = Web.Shortcut("Site", "https://github.com/", browser);
+            using (Bitmap i = Web.Icon("https://github.com/", "GitHub")) { Console.WriteLine("      site icon corner " + i.GetPixel(3, 128)); lib.Save(s, null, i); }
+            using (Process.Start(lib.ExeOf(s))) { }
+            bool full = false;
+            for (int i = 0; i < 60 && !full; i++)
+            {
+                Thread.Sleep(500);
+                foreach (Process q in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(browser)))
+                    if (q.MainWindowHandle != IntPtr.Zero)
+                    {
+                        Rect at;
+                        GetWindowRect(q.MainWindowHandle, out at);
+                        Rectangle screen = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+                        if (i % 10 == 9 || i < 2) Console.WriteLine("      browser window \"" + q.MainWindowTitle + "\" " + at.L + "," + at.T + " to " + at.R + "," + at.B + " on " + screen);
+                        full = at.L <= 0 && at.T <= 0 && at.R >= screen.Width && at.B >= screen.Height;
+                    }
+            }
+            Check("website is full screen", full, "");
+            foreach (Process q in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(browser))) try { q.Kill(); } catch (Exception) { }
+            lib.Delete(s);
+        }
+
         foreach (ScriptWindow w in new[] { ScriptWindow.Show, ScriptWindow.Hide })
         {
             Entry t = E("Admin " + w, bat, "adm" + w + " \"p q\"", RunMode.AdminSilent);
@@ -497,6 +670,8 @@ static class Tests
             lib.Save(t, null, red);
             using (Process.Start(lib.ExeOf(t))) { }
             Eq("admin task, window " + w, "admin|p q|" + scripts, WaitFor(Path.Combine(scripts, "adm" + w + ".txt")));
+            for (int i = 0; i < 50 && (!Tasks.Results().ContainsKey(t.FileName) || Tasks.Results()[t.FileName].Running); i++) Thread.Sleep(200);
+            Check("knows how the admin task went", Tasks.Results()[t.FileName].Summary.EndsWith("no error reported"), Tasks.Results()[t.FileName].Summary);
             if (w == ScriptWindow.Show)
             {
                 File.Delete(Path.Combine(scripts, "admShow.txt"));
@@ -511,6 +686,11 @@ static class Tests
             lib.Delete(back);
         }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rect { public int L, T, R, B; }
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr h, out Rect r);
 
     static bool TaskExists(string name)
     {

@@ -99,6 +99,8 @@ namespace AppShortcuts
         public int Cells;           // 0: a row of its own. Otherwise how many grid columns it takes
         public int Lines = 1;       // how many lines Detail may take
         public bool Accent;
+        public bool Header;         // only a title above other items
+        public string Badge = "";   // in the corner of a tile
         public bool? Check;         // shows a check box
         public string Sign = "+";   // on a tile without a picture
         public Bitmap Picture;
@@ -154,7 +156,7 @@ namespace AppShortcuts
                 if (column > 0 && (i.Cells == 0 || column + i.Cells > columns)) { column = 0; y += cellHeight + gap; }
                 if (i.Cells == 0)
                 {
-                    int h = (int)(72 * k);
+                    int h = (int)((i.Header ? 34 : 72) * k);
                     if (i.Lines > 1 && i.Detail != "")
                         h = Math.Max(h, Draw.Height(i.Detail, Draw.Font(15, k, false), inner - (int)((i.Picture != null || i.Load != null ? 104 : i.Check.HasValue ? 92 : 40) * k)) + (int)(50 * k));
                     i.Box = new Rectangle(left, y, inner, h);
@@ -180,6 +182,7 @@ namespace AppShortcuts
             long bestScore = long.MaxValue;
             for (int i = 0; i < Items.Count; i++)
             {
+                if (Items[i].Header) continue;
                 Rectangle to = Items[i].Box;
                 bool sameRow = to.Top < from.Bottom && from.Top < to.Bottom;
                 long along, across;
@@ -452,8 +455,10 @@ namespace AppShortcuts
             if (i == null) return;
             int edge = (int)(12 * k);
             // Going up to the first item should also show the text above it.
+            int above = Top.Items.FindLastIndex(delegate(Item o) { return o.Box.Top < i.Box.Top; });
+            int top = above >= 0 && Top.Items[above].Header ? Top.Items[above].Box.Top : i.Box.Top;
             if (Top.Items[0].Box.Top == i.Box.Top && i.Box.Bottom + edge <= content.Height) ScrollTo(0);
-            else if (i.Box.Top - edge < Top.Scroll) ScrollTo(i.Box.Top - edge);
+            else if (top - edge < Top.Scroll) ScrollTo(top - edge);
             else if (i.Box.Bottom + edge > Top.Scroll + content.Height) ScrollTo(i.Box.Bottom + edge - content.Height);
         }
 
@@ -541,7 +546,7 @@ namespace AppShortcuts
         {
             if (!content.Contains(p)) return null;
             p.Y += Top.Scroll - content.Top;
-            return Top.Items.Find(delegate(Item i) { return i.Box.Contains(p); });
+            return Top.Items.Find(delegate(Item i) { return !i.Header && i.Box.Contains(p); });
         }
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -718,6 +723,11 @@ namespace AppShortcuts
 
         void DrawItem(Graphics g, Item i, Rectangle r, bool selected)
         {
+            if (i.Header)
+            {
+                Draw.Text(g, i.Title, Draw.Font(18, k, true), r, Look.Dim, TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                return;
+            }
             if (i.Load != null) Want(i);
             Color fill = i == touched ? Look.Pressed : i.Accent ? Look.Accent : selected ? Look.Raised : Look.Panel;
             Draw.Box(g, r, fill, Look.Focus, selected ? 4 * k : 0, 8 * k);
@@ -731,6 +741,14 @@ namespace AppShortcuts
                 else if (!picture) Draw.Text(g, i.Sign, Draw.Font(64, k, false), at, Look.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 Draw.Text(g, i.Title, Draw.Font(15, k, true), new Rectangle(r.Left + (int)(6 * k), at.Bottom + (int)(8 * k), r.Width - (int)(12 * k), r.Bottom - at.Bottom - (int)(12 * k)), Look.Text,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+                if (i.Badge != "")
+                {
+                    int dot = (int)(30 * k);
+                    Rectangle b = new Rectangle(r.Right - dot - (int)(8 * k), r.Top + (int)(8 * k), dot, dot);
+                    bool bad = i.Badge == "!";
+                    using (Brush c = new SolidBrush(bad ? Color.FromArgb(242, 150, 48) : Color.FromArgb(86, 96, 120))) g.FillEllipse(c, b);
+                    Draw.Text(g, i.Badge, Draw.Font(17, k, true), b, bad ? Color.FromArgb(20, 22, 28) : Look.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                }
                 return;
             }
             if (i.Cells > 0)

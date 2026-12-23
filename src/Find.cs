@@ -141,6 +141,15 @@ namespace AppShortcuts
             return l;
         }
 
+        /// <summary>Every file with this name, looking for a minute at most.</summary>
+        public static List<string> Locate(string name, string skip)
+        {
+            Finder f = new Finder(skip);
+            using (new Timer(delegate { f.Stop(); }, null, 60000, Timeout.Infinite))
+                foreach (string root in Roots()) f.Walk(root);
+            return f.list.FindAll(delegate(Found x) { return Names.Same(x.Name, name); }).ConvertAll<string>(delegate(Found x) { return x.Target; });
+        }
+
         public void Walk(string root)
         {
             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return;

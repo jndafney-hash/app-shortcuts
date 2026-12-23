@@ -14,7 +14,7 @@ namespace AppShortcuts
     /// <summary>A repository with a Windows download.</summary>
     public class GitHubApp
     {
-        public string Repo = "", Name = "", About = "", File = "", Url = "", Sha256 = "";
+        public string Repo = "", FullName = "", Name = "", About = "", File = "", Url = "", Sha256 = "";
         public long Size;
         public DateTime Date;   // of the download, UTC
     }
@@ -89,6 +89,26 @@ namespace AppShortcuts
             return apps;
         }
 
+        /// <summary>The downloaded apps that have a newer version. Asks GitHub only about those.</summary>
+        public List<GitHubApp> Updates()
+        {
+            List<GitHubApp> newer = new List<GitHubApp>();
+            if (!Directory.Exists(Root)) return newer;
+            foreach (string mark in Directory.GetFiles(Root, "*.date"))
+            {
+                string name = Path.GetFileNameWithoutExtension(mark);
+                string[] l = File.ReadAllLines(mark);
+                Dictionary<string, object> repo = new Dictionary<string, object>();
+                repo["name"] = name;
+                repo["full_name"] = l.Length > 1 && l[1] != "" ? l[1] : Account + "/" + name; // 1.4 didn't write it down
+                GitHubApp a;
+                try { a = Pick(repo, Get("repos/" + repo["full_name"] + "/releases?per_page=10")); }
+                catch (UserError) { continue; } // no longer there
+                if (a != null && Newer(a)) newer.Add(a);
+            }
+            return newer;
+        }
+
         /// <summary>The best Windows download of the newest release that has one, or null.</summary>
         public static GitHubApp Pick(object repo, object releases)
         {
@@ -105,6 +125,7 @@ namespace AppShortcuts
                 if (best == null) continue;
                 GitHubApp a = new GitHubApp();
                 a.Repo = Text(repo, "name");
+                a.FullName = Text(repo, "full_name");
                 a.About = Text(repo, "description");
                 a.File = Text(best, "name");
                 a.Name = NameOf(a.File, a.Repo);
@@ -167,7 +188,7 @@ namespace AppShortcuts
             string exe = Program(DirOf(a), a);
             if (exe == null) return false;
             DateTime have = File.GetLastWriteTimeUtc(exe), got;
-            if (File.Exists(Mark(a)) && DateTime.TryParse(File.ReadAllText(Mark(a)), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out got) && got > have) have = got;
+            if (File.Exists(Mark(a)) && DateTime.TryParse(File.ReadAllLines(Mark(a))[0], CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out got) && got > have) have = got;
             return a.Date > have.AddHours(1); // a build is a little older than its upload
         }
         string Mark(GitHubApp a) { return DirOf(a) + ".date"; }
@@ -226,7 +247,7 @@ namespace AppShortcuts
                 Directory.CreateDirectory(Path.GetDirectoryName(to));
                 File.Copy(f, to, true);
             }
-            File.WriteAllText(Mark(a), a.Date.ToString("o", CultureInfo.InvariantCulture));
+            File.WriteAllLines(Mark(a), new[] { a.Date.ToString("o", CultureInfo.InvariantCulture), a.FullName });
             return Program(dir, a);
         }
     }
