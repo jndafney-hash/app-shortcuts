@@ -25,8 +25,13 @@ buttons do; you can also tap it.
 | X, Y, Menu | What the bar at the bottom says |
 | LB / RB | Scroll faster; move the cursor while typing |
 
+- **Find something to open** (in New shortcut) lists what is on the device: apps, programs, scripts, shortcuts and more.
+  **Y** searches by name or type, **X** picks a type and explains each one. Hidden files, the Windows folder, and the
+  pictures and documents that belong to installed games and programs are left out.
+- Press anything in a list to see what it is and copy its path before you use it.
 - **New shortcut**: pick an installed app, script, folder, or a ready-made one such as File Explorer, then set the name and icon and choose **Save**.
-- Select a shortcut to **open**, **edit** or **delete** it.
+- Select a shortcut to see what it opens, copy its path, **open**, **edit** or **delete** it.
+- Scripts run with their window hidden. If a script asks you something, set **Script window** to **Show while running**.
 - **F11** switches between full screen and a window.
 - Then run **Scan apps** in Winhanced again and tick the new shortcut.
 

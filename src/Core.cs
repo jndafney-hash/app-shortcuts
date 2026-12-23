@@ -23,7 +23,7 @@ namespace AppShortcuts
         public string Args = "";
         public string WorkDir = "";
         public RunMode Mode;
-        public ScriptWindow Window;
+        public ScriptWindow Window = ScriptWindow.Hide; // saved shortcuts always have their own value
 
         public string FileName { get { return Names.Safe(Name); } }
     }

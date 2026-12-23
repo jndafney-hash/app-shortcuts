@@ -1,5 +1,10 @@
 Shown in the editor when an update is offered. Newest first; keep each line short.
 
+1.4.0
+- Find something to open: search everything on the device, by name or type
+- Press anything to see what it is, in plain words, and copy its path
+- Script windows are hidden unless you choose otherwise (new shortcuts)
+
 1.3.0
 - Made for Xbox mode: full screen, big tiles, all by controller or touch
 - On-screen keyboard and file browser that work with a controller

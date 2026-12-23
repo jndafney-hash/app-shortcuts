@@ -149,6 +149,38 @@ static class Tests
         Eq("all files", "Zeta,a.bat,b.PS1,c.dat", names(MainForm.Listing(pick, new[] { ".bat" }, true)));
         Eq("folders", "Zeta", names(MainForm.Listing(pick, null, false)));
 
+        // Finding things
+        string sub = Path.Combine(Path.Combine(pick, "Program Files"), "Game");
+        Directory.CreateDirectory(sub);
+        foreach (string n in new[] { "game.exe", "texture.png", "unins000.exe" }) File.WriteAllText(Path.Combine(sub, n), "");
+        foreach (string n in new[] { "photo.PNG", "notes.txt", "x.zzqq" }) File.WriteAllText(Path.Combine(pick, n), "");
+        File.WriteAllText(Path.Combine(pick, "steam.url"), "[InternetShortcut]\r\nURL=steam://rungameid/620\r\n");
+        Directory.CreateDirectory(Path.Combine(pick, "skipped"));
+        File.WriteAllText(Path.Combine(Path.Combine(pick, "skipped"), "no.exe"), "");
+        Finder finder = new Finder(Path.Combine(pick, "skipped"));
+        finder.Walk(pick);
+        finder.Walk(pick);
+        finder.Finish();
+        List<string> found = finder.From(0).ConvertAll<string>(delegate(Found x) { return x.Name; });
+        found.Sort(StringComparer.OrdinalIgnoreCase);
+        Eq("found", "a.bat,b.PS1,game.exe,notes.txt,photo.PNG,steam.url,unins000.exe", string.Join(",", found.ToArray()));
+        Func<string, string> search = delegate(string q)
+        {
+            return string.Join(",", finder.From(0).FindAll(delegate(Found x) { return Finder.Matches(x, q.Split(' ')); }).ConvertAll<string>(delegate(Found x) { return x.Name; }).ToArray());
+        };
+        Eq("search by type", "b.PS1", search("powershell"));
+        Eq("search by extension", "b.PS1", search("ps1"));
+        Eq("search by folder and name", "game.exe", search("GAME game.e"));
+        Func<string, string> about = delegate(string file) { return Finder.Describe(file, file); };
+        Check("explains a script", about(Path.Combine(pick, "b.PS1")).StartsWith("PowerShell script (.ps1)\n"), about(Path.Combine(pick, "b.PS1")));
+        Check("explains a game link", about(Path.Combine(pick, "steam.url")).Contains("Points to: steam://rungameid/620"), about(Path.Combine(pick, "steam.url")));
+        Check("warns of an uninstaller", about(Path.Combine(sub, "unins000.exe")).Contains("uninstaller"), "");
+        Check("says when it is gone", about(Path.Combine(pick, "gone.bat")).Contains("no longer there"), "");
+        Check("says what opens it", about(Path.Combine(pick, "notes.txt")).Contains("Opens with: "), about(Path.Combine(pick, "notes.txt")));
+        Eq("size", "1.5 MB", Finder.Size(1024 * 1536));
+        Eq("nothing opens it", null, Native.OpensWith(".zzqq"));
+        Eq("hidden by default", ScriptWindow.Hide, new Entry().Window);
+
         MainForm f = new MainForm(lib, false);
         PageView v = f.View;
         v.Dock = System.Windows.Forms.DockStyle.None;
@@ -210,6 +242,26 @@ static class Tests
                 keys.Arrange(s.Width, unit);
                 Check("keyboard fits " + s + " at " + dpi, keys.Height + 140 * unit <= s.Height, "" + keys.Height);
             }
+
+        string used = null;
+        f.Find(finder, delegate(string target, string name) { used = target + "|" + name; });
+        Eq("launchable ones", "5 found.", v.Top.Text);
+        Go(v, Nav.X); To(v, "Scripts"); Go(v, Nav.Select);
+        Eq("only scripts", "2 found.", v.Top.Text);
+        Go(v, Nav.Y); foreach (char c in "ps1") v.Top.Typed(c); Go(v, Nav.Select);
+        Eq("searched", "1 found.", v.Top.Text);
+        Go(v, Nav.Select);
+        Eq("info", "b.PS1", v.Top.Title);
+        Go(v, Nav.Down);
+        Eq("path to copy", Path.Combine(pick, "b.PS1"), v.Top.Current.Detail);
+        if (Win)
+        {
+            Go(v, Nav.Select);
+            Eq("copied", Path.Combine(pick, "b.PS1"), System.Windows.Forms.Clipboard.GetText());
+        }
+        Go(v, Nav.Up, Nav.Select);
+        Eq("used", Path.Combine(pick, "b.PS1") + "|b", used);
+        v.PopTo(home);
 
         // Every item can be reached with directions alone.
         Page grid = new Page();
@@ -298,6 +350,14 @@ static class Tests
     // Real touches through Windows, on the real window.
     static void Touches(Library lib)
     {
+        Stopwatch clock = Stopwatch.StartNew();
+        Finder all = new Finder("");
+        all.Start();
+        while (!all.Done && clock.ElapsedMilliseconds < 60000) Thread.Sleep(100);
+        List<Found> found = all.From(0), apps = found.FindAll(delegate(Found one) { return one.Kind == Kind.App; });
+        int located = apps.FindAll(delegate(Found one) { return Native.AppPath(one.Target) != null; }).Count;
+        Console.WriteLine("      this machine: " + found.Count + " found in " + clock.ElapsedMilliseconds + " ms, done " + all.Done + ", " + apps.Count + " apps, " + located + " with a path");
+        Check("finds what is on the machine", apps.Count > 0 && located > 0 && found.Exists(delegate(Found one) { return one.Kind.Group == Group.Program; }), "");
         Eq("no controller, no input", Nav.None, new Pad().Poll(0));
         MainForm f = new MainForm(lib, false);
         f.Show(); f.Activate(); Pump(500);

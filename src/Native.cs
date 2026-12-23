@@ -78,6 +78,9 @@ namespace AppShortcuts
         [DllImport("user32.dll")]
         static extern int ReleaseDC(IntPtr h, IntPtr dc);
 
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+        static extern int AssocQueryString(int flags, int what, string extension, string extra, StringBuilder result, ref int length);
+
         static bool Windows { get { return Environment.OSVersion.Platform == PlatformID.Win32NT; } }
 
         public static void WriteLink(string link, string exe, string description)
@@ -134,6 +137,35 @@ namespace AppShortcuts
         public static void RefreshIcons()
         {
             if (Windows) SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        /// <summary>The name of the program that opens a type of file, or null if there is none.</summary>
+        public static string OpensWith(string extension)
+        {
+            if (!Windows) return extension == ".txt" ? "Notepad" : null;
+            StringBuilder b = new StringBuilder(1024);
+            int n = b.Capacity;
+            // 0x400: don't answer with the "How do you want to open this?" window. 4: the program's friendly name.
+            return AssocQueryString(0x400, 4, extension, null, b, ref n) == 0 && b.Length > 0 ? b.ToString() : null;
+        }
+
+        /// <summary>Where an app from InstalledApps really is, or null if Windows doesn't say.</summary>
+        public static string AppPath(string target)
+        {
+            const string start = "shell:AppsFolder\\";
+            if (!Windows || !target.StartsWith(start, StringComparison.OrdinalIgnoreCase)) return null;
+            try
+            {
+                dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application", true));
+                dynamic item = shell.NameSpace("shell:AppsFolder").ParseName(target.Substring(start.Length));
+                foreach (string property in new[] { "System.Link.TargetParsingPath", "System.AppUserModel.PackageInstallPath" })
+                {
+                    string s = item.ExtendedProperty(property) as string;
+                    if (!string.IsNullOrEmpty(s) && (File.Exists(s) || Directory.Exists(s))) return s;
+                }
+            }
+            catch (Exception) { }
+            return null;
         }
 
         /// <summary>Everything in the Start menu's "All apps", Store apps included.</summary>

@@ -13,7 +13,7 @@ if not exist "%~dp0src\Ui.cs" (
 )
 set "OUT=%USERPROFILE%\AppShortcuts"
 if not exist "%OUT%" mkdir "%OUT%"
-"%CSC%" /nologo /langversion:5 /optimize /target:winexe "/out:%OUT%\App Shortcuts Editor.exe" "/win32icon:%~dp0src\app.ico" "/resource:%~dp0src\Launcher.cs,Launcher.cs" "/resource:%~dp0VERSION,VERSION" /r:Microsoft.CSharp.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "%~dp0src\Core.cs" "%~dp0src\Native.cs" "%~dp0src\Update.cs" "%~dp0src\Shell.cs" "%~dp0src\Ui.cs"
+"%CSC%" /nologo /langversion:5 /optimize /target:winexe "/out:%OUT%\App Shortcuts Editor.exe" "/win32icon:%~dp0src\app.ico" "/resource:%~dp0src\Launcher.cs,Launcher.cs" "/resource:%~dp0VERSION,VERSION" /r:Microsoft.CSharp.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "%~dp0src\Core.cs" "%~dp0src\Native.cs" "%~dp0src\Update.cs" "%~dp0src\Find.cs" "%~dp0src\Shell.cs" "%~dp0src\Ui.cs"
 if errorlevel 1 (
   echo If the editor is open, close it and try again.
   goto fail

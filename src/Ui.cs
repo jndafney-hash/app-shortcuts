@@ -167,8 +167,12 @@ namespace AppShortcuts
         {
             Page p = new Page();
             p.Title = e.Name;
+            string path = RealPath(e.Target);
+            p.Text = "Opens: " + Finder.Describe(e.Target, path) + "\nRuns as: " + Modes[(int)e.Mode];
             p.Add("Open", "Try it, just as a launcher would", delegate { Try(e); });
             p.Add("Edit", "Name, icon, what it opens, administrator", delegate { View.PopTo(home); Edit(e, e); });
+            Copy(p, Command.IsUri(path) ? "Copy the link it opens" : "Copy the path of what it opens", path);
+            Copy(p, "Copy the path of this shortcut", lib.ExeOf(e));
             p.Add("Delete", "The program or script it opens is not touched", delegate
             {
                 Ask("Delete \"" + e.Name + "\"?", "The program or script it opens is not touched.", "Delete", delegate
@@ -229,8 +233,10 @@ namespace AppShortcuts
         {
             Page p = new Page();
             p.Title = "What should it open?";
-            p.Add("Installed app", "Anything in the Start menu, Store apps included", delegate { PickApp("Choose an app", delegate(InstalledApp a) { Start(a.Name, a.Target, "", RunMode.Normal); }); });
-            p.Add("Script or program", "Find a .bat, .ps1, .exe or other file", delegate { PickFile("Choose a file", Programs, delegate(string f) { Start(FromFile(f)); }); });
+            Action<string, string> use = delegate(string target, string name) { Start(name, target, "", RunMode.Normal); };
+            p.Add("Find something to open", "Shows what is on this device and explains what each thing is", delegate { Find(use); }).Accent = true;
+            p.Add("Installed app", "Anything in the Start menu, Store apps included", delegate { PickApp("Choose an app", delegate(InstalledApp a) { About(a.Name, a.Target, use); }); });
+            p.Add("Script or program", "Look through your folders", delegate { PickFile("Choose a file", Programs, delegate(string f) { About(Path.GetFileName(f), f, use); }); });
             p.Add("Folder", "Opens in File Explorer", delegate { PickFile("Choose a folder", null, delegate(string f) { Start(FromFile(f)); }); });
             p.Add("File Explorer", "", delegate { Start("File Explorer", "explorer.exe", "shell:MyComputerFolder", RunMode.Normal); });
             p.Add("Downloads", "", delegate { Start("Downloads", "%USERPROFILE%\\Downloads", "", RunMode.Normal); });
@@ -302,7 +308,7 @@ namespace AppShortcuts
             View.Push(p);
         }
 
-        static readonly string[] Programs = { ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".ahk", ".py", ".lnk", ".url", ".msc", ".reg" };
+        static readonly string[] Programs = Kind.ExtensionsOf(Kind.Launches);
         static readonly string[] Images = { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".ico", ".exe", ".lnk" };
 
         /// <summary>Picks a file with one of these extensions, or a folder if there are none.</summary>
@@ -357,7 +363,7 @@ namespace AppShortcuts
                 {
                     string path = each;
                     bool folder = Directory.Exists(path);
-                    p.Add(Path.GetFileName(path), folder ? "Folder" : "", delegate { if (folder) Browse(path, extensions, done); else done(path); })
+                    p.Add(Path.GetFileName(path), Kind.Of(path).Name, delegate { if (folder) Browse(path, extensions, done); else done(path); })
                         .Load = delegate { return Icons.Load(path); };
                 }
                 p.Text = p.Items.Count > 0 ? "" : all ? "This folder is empty." : "There is nothing here that can be chosen.";
@@ -374,6 +380,140 @@ namespace AppShortcuts
             View.Push(p);
         }
 
+        // ---- Find ----
+
+        const int MostShown = 300;
+        Finder finder;
+
+        static readonly string[] Types = { "Everything you can launch", "Installed apps", "Programs", "Scripts", "Shortcuts and links", "Windows tools",
+            "Documents", "Pictures", "Music and video", "Other files", "Everything that opens" };
+        static readonly string[] TypeDetails = { "Apps, programs, scripts, shortcuts and Windows tools", "What is in your Start menu. Look here first", "Every program file, games and helpers included",
+            "Lists of commands that change or start something", "They point to a program, a game or a web page", "Windows' own settings screens", "Open in a reader or editor",
+            "Open in your photo app", "Play in your video or music app", "Anything else that a program on this device opens", "All of the above" };
+
+        static bool InType(int type, Group g)
+        {
+            return type == 0 ? Kind.Launches(g) : type == Types.Length - 1 || (int)g == type - 1;
+        }
+
+        /// <summary>A growing list of everything on the device that opens. done gets the target and a name for it.</summary>
+        void Find(Action<string, string> done)
+        {
+            if (finder == null || (finder.Done && DateTime.UtcNow - finder.Finished > TimeSpan.FromMinutes(10))) Rescan();
+            Find(finder, done);
+        }
+        void Rescan()
+        {
+            finder = new Finder(lib.Root);
+            finder.Start();
+        }
+
+        public void Find(Finder from, Action<string, string> done)
+        {
+            Page p = new Page();
+            string query = "";
+            int type = 0, read = 0, matches = 0;
+            Action more = delegate
+            {
+                bool all = from.Done; // asked first, or the last few could be missed
+                string[] words = query.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (Found each in from.From(read))
+                {
+                    Found f = each;
+                    read++;
+                    if (!InType(type, f.Kind.Group) || !Finder.Matches(f, words)) continue;
+                    if (++matches > MostShown) continue;
+                    p.Add(f.Name, f.Kind.Name + (f.Kind == Kind.App ? "" : "  \u00B7  " + Path.GetDirectoryName(f.Target)), delegate { About(f.Name, f.Target, done); })
+                        .Load = delegate { return Icons.Load(f.Target); };
+                }
+                p.Title = query == "" ? Types[type] : "\"" + query + "\" in " + Types[type].ToLowerInvariant();
+                p.Text = (all ? matches == 0 ? "Nothing found. Try another word, or another type." : matches + " found." : "Still looking\u2026 " + matches + " found so far.")
+                    + (matches > MostShown ? " These are the first " + MostShown + ". Search to narrow it down." : "");
+            };
+            Action again = delegate
+            {
+                p.Items.Clear();
+                p.Selected = p.Scroll = read = matches = 0;
+                more();
+                View.Relayout();
+            };
+            Timer t = new Timer();
+            t.Interval = 700;
+            t.Tick += delegate
+            {
+                if (from.Done || IsDisposed) t.Stop();
+                if (IsDisposed || View.Top != p) return; // Shown catches up
+                more();
+                View.Relayout();
+            };
+            p.Shown = more;
+            p.Key(Nav.X, "Type", delegate
+            {
+                int[] count = new int[Types.Length];
+                foreach (Found each in from.From(0))
+                    for (int n = 0; n < count.Length; n++) if (InType(n, each.Kind.Group)) count[n]++;
+                string[] details = new string[Types.Length];
+                for (int n = 0; n < count.Length; n++) details[n] = TypeDetails[n] + "\n" + count[n] + (from.Done ? " found" : " found so far") + ExtensionList(n);
+                Choose("What are you looking for?", Types, details, type, delegate(int n) { type = n; again(); });
+            });
+            p.Key(Nav.Y, "Search", delegate { Type("Search by name or type, such as tdp or ps1", query, delegate(string s) { query = s.Trim(); again(); }); });
+            p.Key(Nav.Start, "Look again", delegate { Rescan(); from = finder; again(); t.Start(); });
+            View.Push(p);
+            if (!from.Done) t.Start();
+        }
+
+        static string ExtensionList(int type)
+        {
+            if (type < 2 || type > 8) return "";
+            return ": " + string.Join(" ", Kind.ExtensionsOf(delegate(Group g) { return InType(type, g); }));
+        }
+
+        /// <summary>What something is and where, before it is used.</summary>
+        void About(string name, string target, Action<string, string> use)
+        {
+            string path = RealPath(target);
+            Page p = new Page();
+            p.Title = name;
+            p.Text = Finder.Describe(target, path);
+            p.Add("Use this", "Make the shortcut open it", delegate { use(target, Command.IsUri(target) ? name : FromFile(target).Name); }).Accent = true;
+            Copy(p, Command.IsUri(path) ? "Copy link" : Directory.Exists(path) ? "Copy folder path" : "Copy file path", path);
+            p.Add("Open it now", "To see what it does", delegate
+            {
+                try
+                {
+                    Entry e = new Entry();
+                    e.Target = target;
+                    e.Window = ScriptWindow.Show;
+                    Command c = Command.Resolve(e);
+                    ProcessStartInfo i = new ProcessStartInfo(c.File, c.Args);
+                    i.WorkingDirectory = c.WorkDir;
+                    using (Process.Start(i)) { }
+                }
+                catch (Exception x) { Tell("Could not open it", x.Message); }
+            });
+            View.Push(p);
+        }
+
+        void Copy(Page p, string title, string text)
+        {
+            Item i = null;
+            i = p.Add(title, text, delegate
+            {
+                try { Clipboard.SetText(text); i.Title = "Copied  \u2713"; }
+                catch (Exception x) { Tell("Could not copy it", x.Message); }
+            });
+            i.Lines = 6;
+        }
+
+        /// <summary>The full path of a target, or the target itself if it is a link.</summary>
+        static string RealPath(string target)
+        {
+            string s = Environment.ExpandEnvironmentVariables(target.Trim().Trim('"'));
+            if (Command.IsUri(s)) return Native.AppPath(s) ?? s;
+            if (Path.IsPathRooted(s)) return s;
+            try { return IconSource(s); } catch (Exception) { return s; }
+        }
+
         // ---- Edit ----
 
         static readonly string[] Modes = { "Normal", "Administrator, no prompt", "Administrator, ask every time" };
@@ -382,7 +522,7 @@ namespace AppShortcuts
             "Windows asks once, when you save. After that, anything that can edit the script gets admin rights too, so use this only for scripts you trust.",
             "Windows shows its Yes/No admin prompt each time you open it." };
         static readonly string[] Windows = { "Show while running", "Hide", "Stay open when finished" };
-        static readonly string[] WindowDetails = { "The script's window closes when it is done.", "Nothing is shown.", "So you can read what it says." };
+        static readonly string[] WindowDetails = { "The script's window closes when it is done. Choose this if the script asks you something.", "Runs out of sight. A script that asks a question would wait forever.", "So you can read what it says." };
 
         public void Edit(Entry from, Entry old)
         {
@@ -461,8 +601,9 @@ namespace AppShortcuts
             Page p = new Page();
             p.Title = "Opens";
             Action<string> file = delegate(string f) { Entry e = FromFile(f); done(e.Target, e.Name); };
-            p.Add("Installed app", "Anything in the Start menu, Store apps included", delegate { PickApp("Choose an app", delegate(InstalledApp a) { done(a.Target, a.Name); }); });
-            p.Add("Script or program", "Find a .bat, .ps1, .exe or other file", delegate { PickFile("Choose a file", Programs, file); });
+            p.Add("Find something to open", "Shows what is on this device and explains what each thing is", delegate { Find(done); }).Accent = true;
+            p.Add("Installed app", "Anything in the Start menu, Store apps included", delegate { PickApp("Choose an app", delegate(InstalledApp a) { About(a.Name, a.Target, done); }); });
+            p.Add("Script or program", "Look through your folders", delegate { PickFile("Choose a file", Programs, delegate(string f) { About(Path.GetFileName(f), f, done); }); });
             p.Add("Folder", "Opens in File Explorer", delegate { PickFile("Choose a folder", null, file); });
             p.Add("Type a path or link", now, delegate { Type("Path or link", now, delegate(string s) { done(s.Trim(), ""); }); });
             View.Push(p);

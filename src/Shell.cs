@@ -129,7 +129,7 @@ namespace AppShortcuts
         public void Key(Nav n, string label, Action a) { Keys[n] = new KeyValuePair<string, Action>(label, a); }
 
         public virtual int TopHeight(float k, int width) { return Text == "" ? 0 : Draw.Height(Text, Draw.Font(17, k, false), width) + (int)(20 * k); }
-        public virtual void DrawTop(Graphics g, Rectangle r, float k) { Draw.Text(g, Text, Draw.Font(17, k, false), r, Look.Dim, TextFormatFlags.WordBreak); }
+        public virtual void DrawTop(Graphics g, Rectangle r, float k) { Draw.Text(g, Text, Draw.Font(17, k, false), r, Look.Dim, Draw.Wrap); }
         /// <summary>A character from a real keyboard. True if the page used it.</summary>
         public virtual bool Typed(char c) { return false; }
         public virtual bool Pressed(Nav n) { return false; }
@@ -312,6 +312,7 @@ namespace AppShortcuts
     static class Draw
     {
         static readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
+        public const TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl; // also breaks a long path, which has no spaces
         const TextFormatFlags Always = TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping;
 
         public static Font Font(float size, float k, bool bold)
@@ -322,7 +323,7 @@ namespace AppShortcuts
                 fonts[key] = f = new Font("Segoe UI", Math.Max(1, size * k), bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
             return f;
         }
-        public static int Height(string s, Font f, int width) { return TextRenderer.MeasureText(s, f, new Size(width, 100000), Always | TextFormatFlags.WordBreak).Height; }
+        public static int Height(string s, Font f, int width) { return TextRenderer.MeasureText(s, f, new Size(width, 100000), Always | Wrap).Height; }
         public static int Width(string s, Font f) { return s == "" ? 0 : TextRenderer.MeasureText(s, f, new Size(1000000, 1000), Always | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width; }
         public static void Text(Graphics g, string s, Font f, Rectangle r, Color c, TextFormatFlags flags) { TextRenderer.DrawText(g, s, f, r, c, Always | flags); }
 
@@ -747,7 +748,7 @@ namespace AppShortcuts
             int line = (int)(26 * k);
             Draw.Text(g, i.Title, f, new Rectangle(inner.Left, inner.Top, inner.Width, line), Look.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
             Draw.Text(g, i.Detail, Draw.Font(15, k, false), new Rectangle(inner.Left, inner.Top + line, inner.Width, inner.Height - line + (int)(6 * k)), i.Accent ? Color.White : Look.Dim,
-                i.Lines > 1 ? TextFormatFlags.WordBreak : TextFormatFlags.PathEllipsis | TextFormatFlags.SingleLine);
+                i.Lines > 1 ? Draw.Wrap : TextFormatFlags.PathEllipsis | TextFormatFlags.SingleLine);
         }
 
         protected override void Dispose(bool disposing) { if (disposing) timer.Dispose(); base.Dispose(disposing); }
