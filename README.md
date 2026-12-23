@@ -8,7 +8,7 @@ so launchers see it as an ordinary installed app.
 
 ## Install
 
-1. On the handheld, download this repository (**Code > Download ZIP**) and extract it.
+1. On the handheld, download `AppShortcuts.zip` from the newest [release](https://github.com/jndafney-hash/app-shortcuts/releases/latest) and extract it.
 2. Double-click `Install.cmd`. If Windows warns about it, choose **More info > Run anyway**.
    It builds the editor with the compiler that comes with Windows; nothing is downloaded.
 3. In Winhanced, open **Settings > Libraries > Apps > Scan apps** and tick **App Shortcuts Editor**.
@@ -44,7 +44,8 @@ The editor checks this repository when it opens. If there is a newer version, a 
 choose **Update now** and it downloads, rebuilds itself and restarts. Your shortcuts are kept. **Check for updates**
 looks right away.
 
-To publish an update, add what's new to `CHANGES.txt`, raise the number in `VERSION`, and merge into `main`.
+To publish an update, add what's new to `CHANGES.txt`, raise the number in `VERSION`, and merge into `main`. Once the tests
+pass there, GitHub also publishes it under **Releases**.
 
 ## Uninstall
 

@@ -17,3 +17,35 @@ jobs:
       - name: Run tests
         shell: cmd
         run: tests.exe
+
+  # Publishes a release the first time a VERSION reaches main.
+  release:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency: release
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v=$(tr -d '\r\n' < VERSION)
+          [[ $v =~ ^[0-9]+(\.[0-9]+)+$ ]] || { echo "Bad VERSION: $v"; exit 1; }
+          found=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -qxF "v$v" <<< "$found"; then echo "v$v is already released"; exit 0; fi
+          git archive --format=zip --prefix=AppShortcuts/ -o AppShortcuts.zip HEAD
+          {
+            echo "**What's new**"
+            tr -d '\r' < CHANGES.txt | awk -v v="$v" '$0 == v { on = 1; next } /^[0-9.]+$/ { on = 0 } on && /^- /'
+            echo
+            echo "**Install (once):** download \`AppShortcuts.zip\` below, extract it and double-click \`Install.cmd\`."
+            echo "If Windows warns you, choose **More info > Run anyway**."
+            echo
+            echo "Already installed? Open App Shortcuts Editor and update from there."
+          } > notes.md
+          gh release create "v$v" AppShortcuts.zip --target "$GITHUB_SHA" --title "App Shortcuts $v" --notes-file notes.md
