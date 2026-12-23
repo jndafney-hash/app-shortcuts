@@ -295,6 +295,7 @@ namespace AppShortcuts
         }
 
         string DataFile { get { return Path.Combine(Root, "shortcuts.xml"); } }
+        public string EditorExe { get { return Path.Combine(Root, Names.Editor + ".exe"); } }
         public string AppsDir { get { return Path.Combine(Root, "Apps"); } }
         // The folder carries the name too, since Winhanced may name a program after its folder.
         public string DirOf(Entry e) { return Path.Combine(AppsDir, e.FileName); }

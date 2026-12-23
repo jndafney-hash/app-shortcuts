@@ -89,7 +89,8 @@ namespace AppShortcuts
         readonly Library lib;
         readonly ListView list = new ListView();
         readonly ImageList images = new ImageList();
-        readonly Button edit, test, remove;
+        readonly Button edit, test, remove, update;
+        Version offered;    // the newer version the update button will install
 
         public MainForm(Library library)
         {
@@ -115,6 +116,15 @@ namespace AppShortcuts
             test = Look.Button("Test", delegate { Test(); });
             remove = Look.Button("Delete", delegate { Remove(); });
             bar.Controls.AddRange(new Control[] { add, quick, edit, test, remove });
+
+            update = Look.Button("Check for updates", delegate { if (offered == null) CheckForUpdate(true); else InstallUpdate(); });
+            bar.Controls.Add(update);
+            Text += "  " + Updater.Installed;
+            Shown += delegate
+            {
+                InBackground(delegate { Updater.CleanUp(lib.EditorExe); }, delegate { });
+                CheckForUpdate(false);
+            };
 
             images.ImageSize = new Size(96, 96);
             images.ColorDepth = ColorDepth.Depth32Bit;
@@ -154,6 +164,51 @@ namespace AppShortcuts
         }
 
         Entry Current { get { return list.SelectedItems.Count == 0 ? null : (Entry)list.SelectedItems[0].Tag; } }
+
+        /// <summary>Runs work off the UI thread, then done(error or null) on it.</summary>
+        void InBackground(Action work, Action<Exception> done)
+        {
+            System.ComponentModel.BackgroundWorker w = new System.ComponentModel.BackgroundWorker();
+            w.DoWork += delegate { work(); };
+            w.RunWorkerCompleted += delegate(object s, System.ComponentModel.RunWorkerCompletedEventArgs e) { if (!IsDisposed) done(e.Error); };
+            w.RunWorkerAsync();
+        }
+
+        /// <summary>The check at startup stays silent unless there is something to install.</summary>
+        void CheckForUpdate(bool asked)
+        {
+            Version latest = null;
+            update.Enabled = false;
+            InBackground(delegate { latest = Updater.Latest(Updater.Branch); }, delegate(Exception error)
+            {
+                update.Enabled = true;
+                if (error == null && latest > Updater.Installed)
+                {
+                    offered = latest;
+                    update.Text = "Update to " + latest;
+                    update.BackColor = Look.Accent;
+                    if (asked) InstallUpdate();
+                }
+                else if (asked && error != null) Look.Error(this, new Exception("Could not check for updates.\n\n" + error.Message));
+                else if (asked) MessageBox.Show(this, "You have the latest version (" + Updater.Installed + ").", Names.Editor);
+            });
+        }
+
+        void InstallUpdate()
+        {
+            if (MessageBox.Show(this, "Update from " + Updater.Installed + " to " + offered + "?\n\nThe editor will restart. Your shortcuts are kept.", Names.Editor,
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            Enabled = false;
+            update.Text = "Updating\u2026";
+            InBackground(delegate { Updater.Install(Updater.Branch, lib.EditorExe); }, delegate(Exception error)
+            {
+                Enabled = true;
+                update.Text = "Update to " + offered;
+                if (error != null) { Look.Error(this, error); return; }
+                using (Process.Start(lib.EditorExe)) { }
+                Close();
+            });
+        }
 
         void Buttons() { edit.Visible = test.Visible = remove.Visible = Current != null; }
 

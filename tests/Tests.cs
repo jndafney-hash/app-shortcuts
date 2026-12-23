@@ -98,11 +98,43 @@ static class Tests
         lib.Save(cased, renamed, red);
         Check("rename by case", File.Exists(lib.ExeOf(cased)) && lib.Entries.Count == 1, "");
 
+        string branch = Environment.GetEnvironmentVariable("GITHUB_REF_NAME");
+        if (Win && branch != null) Update(branch);
         if (Win) WindowsOnly(lib, dir, scripts, bat, ps1, red, cased);
         lib.Delete(lib.Entries[0]);
         Check("delete cleans up", Directory.GetFileSystemEntries(lib.AppsDir).Length == 0 && lib.Entries.Count == 0, "");
         Console.WriteLine(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         return failed == 0 ? 0 : 1;
+    }
+
+    // Updates the copy that Install.cmd put in place, while it is running. Needs the branch to be on GitHub.
+    static void Update(string branch)
+    {
+        string exe = Library.Open().EditorExe;
+        Eq("latest version", Updater.Installed, Updater.Latest(branch));
+        DateTime before = File.GetLastWriteTimeUtc(exe);
+        using (Process running = Process.Start(exe))
+        {
+            Thread.Sleep(3000);
+            Check("editor stays open", !running.HasExited, "it closed");
+            Updater.Install(branch, exe);
+            Check("update replaced the running editor", File.GetLastWriteTimeUtc(exe) > before && File.Exists(exe + ".old"), "");
+            running.Kill();
+            running.WaitForExit();
+        }
+        Updater.CleanUp(exe);
+        Check("old editor removed", !File.Exists(exe + ".old"), "");
+        before = File.GetLastWriteTimeUtc(exe);
+        bool threw = false;
+        try { Updater.Install("no-such-branch", exe); } catch (Exception) { threw = true; }
+        Check("failed download keeps the editor", threw && File.GetLastWriteTimeUtc(exe) == before, "");
+        // Make the build itself fail by hiding the compiler from Install.cmd.
+        string windir = Environment.GetEnvironmentVariable("WINDIR");
+        threw = false;
+        Environment.SetEnvironmentVariable("WINDIR", "C:\\nowhere");
+        try { Updater.Install(branch, exe); } catch (Exception) { threw = true; }
+        Environment.SetEnvironmentVariable("WINDIR", windir);
+        Check("failed build puts the editor back", threw && File.GetLastWriteTimeUtc(exe) == before && !File.Exists(exe + ".old"), "");
     }
 
     static void WindowsOnly(Library lib, string dir, string scripts, string bat, string ps1, Bitmap red, Entry normal)

@@ -38,6 +38,13 @@ scripts you trust. Folders, Store apps and links can't run as administrator; tha
 The `.exe` files are made on your device and are not signed. Smart App Control, if it is on, may block them,
 and an antivirus may ask about them.
 
+## Updates
+
+The editor checks this repository each time it opens and shows an **Update to ...** button when there is a newer
+version. It downloads and rebuilds itself, then restarts. Your shortcuts are kept.
+
+To publish an update, merge the change into `main` and raise the number in `VERSION`.
+
 ## Uninstall
 
 Delete your shortcuts in the editor (this also removes their admin tasks), then delete
