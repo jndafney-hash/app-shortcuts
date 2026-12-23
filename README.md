@@ -1,3 +1,5 @@
+<img src="icon.png" width="96" alt="">
+
 # App Shortcuts Editor
 
 Makes tiles for [Winhanced](https://www.winhanced.com) (and the Start menu) out of anything: scripts,
