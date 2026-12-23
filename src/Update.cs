@@ -12,7 +12,7 @@ namespace AppShortcuts
     /// </summary>
     public static class Updater
     {
-        const string Repo = "jndafney-hash/app-shortcuts";
+        public const string Repo = "jndafney-hash/app-shortcuts";
         public const string Branch = "main";
 
         public static Version Installed
@@ -24,7 +24,7 @@ namespace AppShortcuts
             }
         }
 
-        static WebClient Client()
+        public static WebClient Client()
         {
             // Programs built by the in-box compiler may default to TLS versions that GitHub refuses.
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; // TLS 1.2

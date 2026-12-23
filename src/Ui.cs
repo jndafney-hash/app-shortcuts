@@ -86,6 +86,7 @@ namespace AppShortcuts
             home.Key(Nav.Back, "Close", AskClose);
             home.Key(Nav.X, "Check for updates", delegate { CheckForUpdate(true); });
             home.Key(Nav.Y, "New shortcut", New);
+            home.Key(Nav.Start, "Winhanced", ShowWinhanced);
             if (updated) Notice("Updated to version " + Updater.Installed, "Your shortcuts were kept. Select to hide this.", ClearNotice);
             View.Push(home);
             home.Selected = Math.Min(home.Items.Count - 1, notice == null ? 0 : 1);
@@ -142,6 +143,9 @@ namespace AppShortcuts
             if (notice != null) home.Items.Add(notice);
             Item add = home.Add("New shortcut", "", New);
             add.Cells = 1;
+            Item get = home.Add("From GitHub", "", ShowGitHub);
+            get.Cells = 1;
+            get.Sign = "\u2193";
             foreach (Entry each in lib.Entries)
             {
                 Entry e = each;
@@ -404,6 +408,7 @@ namespace AppShortcuts
         }
         void Rescan()
         {
+            if (finder != null) finder.Stop();
             finder = new Finder(lib.Root);
             finder.Start();
         }
@@ -512,6 +517,163 @@ namespace AppShortcuts
             if (Command.IsUri(s)) return Native.AppPath(s) ?? s;
             if (Path.IsPathRooted(s)) return s;
             try { return IconSource(s); } catch (Exception) { return s; }
+        }
+
+        // ---- GitHub ----
+
+        void ShowGitHub()
+        {
+            GitHub hub = new GitHub(lib.Root);
+            string account = hub.Account;
+            List<GitHubApp> apps = null;
+            List<string> without = new List<string>();
+            Background("Asking GitHub\u2026", "github.com/" + account, delegate { apps = hub.List(account, without); }, delegate(Exception error)
+            {
+                Page p = GitHubPage(hub, account, apps ?? new List<GitHubApp>(), without);
+                if (error != null) p.Text = error.Message;
+                View.Push(p);
+            });
+        }
+
+        public Page GitHubPage(GitHub hub, string account, List<GitHubApp> apps, List<string> without)
+        {
+            Page p = new Page();
+            p.Title = "GitHub: " + account;
+            p.Text = (apps.Count == 0 ? "No Windows apps found." : "Check the apps you want, then choose Download.")
+                + (without.Count == 0 ? "" : "\nNothing for Windows in: " + string.Join(", ", without.ToArray()));
+            List<Item> boxes = new List<Item>();
+            foreach (GitHubApp a in apps)
+            {
+                string exe = GitHub.Program(hub.DirOf(a), a);
+                bool shortcut = exe != null && ShortcutTo(exe) != null;
+                Item i = null;
+                i = p.Add(a.Name, (a.About == "" ? "" : a.About + "\n") + Finder.Size(a.Size) + "  \u00B7  " + a.Date.ToLocalTime().ToShortDateString()
+                    + (exe == null ? "" : hub.Newer(a) ? "  \u00B7  Newer version available" : shortcut ? "  \u00B7  You have this" : "  \u00B7  Downloaded, no shortcut"),
+                    delegate { i.Check = !i.Check; });
+                i.Check = false;
+                i.Lines = 5;
+                boxes.Add(i);
+            }
+            Action download = delegate
+            {
+                List<GitHubApp> chosen = new List<GitHubApp>();
+                for (int n = 0; n < boxes.Count; n++) if (boxes[n].Check == true) chosen.Add(apps[n]);
+                if (chosen.Count == 0) Tell("Nothing is checked", "Check the box of each app you want first."); else Download(hub, chosen);
+            };
+            if (apps.Count > 0)
+            {
+                p.Add("Download", "Each one gets a shortcut here and in the Start menu", download).Accent = true;
+                p.Key(Nav.Start, "Download", download);
+            }
+            p.Key(Nav.Y, "Look again", delegate { View.PopTo(home); ShowGitHub(); });
+            p.Key(Nav.X, "Change account", delegate
+            {
+                Type("GitHub name", account, delegate(string s)
+                {
+                    string name = GitHub.CleanAccount(s);
+                    if (name == null) { Tell("That is not a GitHub name", "It is the part after github.com/ on your profile page."); return; }
+                    hub.Account = name;
+                    View.PopTo(home);
+                    ShowGitHub();
+                });
+            });
+            return p;
+        }
+
+        Entry ShortcutTo(string exe) { return lib.Entries.Find(delegate(Entry e) { return Names.Same(e.Target, exe); }); }
+
+        void Download(GitHub hub, List<GitHubApp> apps)
+        {
+            List<string> done = new List<string>(), failed = new List<string>();
+            Action<int> next = null;
+            next = delegate(int n)
+            {
+                if (n == apps.Count)
+                {
+                    View.PopTo(home);
+                    if (done.Count > 0) SelectHome(done[done.Count - 1]);
+                    Page p = new Page();
+                    p.Title = failed.Count == 0 ? "Done" : done.Count == 0 ? "Nothing was downloaded" : "Some did not work";
+                    p.Text = (done.Count == 0 ? "" : "Ready: " + string.Join(", ", done.ToArray()) + "\n" + ToWinhanced + "\n") + string.Join("\n", failed.ToArray());
+                    p.Add("OK", "", delegate { View.Pop(); });
+                    View.Push(p);
+                    return;
+                }
+                GitHubApp a = apps[n];
+                string exe = null;
+                Page wait = null;
+                wait = Background("Downloading " + a.Name + "\u2026", apps.Count == 1 ? "" : (n + 1) + " of " + apps.Count, delegate
+                {
+                    exe = hub.Install(a, delegate(int percent) { BeginInvoke((MethodInvoker)delegate { wait.Title = "Downloading " + a.Name + "  " + percent + "%"; }); });
+                }, delegate(Exception error)
+                {
+                    // The shortcut is made on this thread, like every other one.
+                    try { if (error == null) done.Add(AddDownloaded(a, exe)); }
+                    catch (Exception x) { error = x; }
+                    if (error != null) failed.Add(a.Name + ": " + error.Message);
+                    next(n + 1);
+                });
+            };
+            next(0);
+        }
+
+        /// <summary>Gives a downloaded app a shortcut, or leaves the one it has as the user made it. Returns its name.</summary>
+        public string AddDownloaded(GitHubApp a, string exe)
+        {
+            Entry e = ShortcutTo(exe);
+            if (e != null) return e.Name;
+            e = FromFile(exe);
+            e.Name = a.Name;
+            for (int n = 2; lib.Entries.Exists(delegate(Entry x) { return Names.Same(x.FileName, e.FileName); }); n++) e.Name = a.Name + " " + n;
+            Bitmap icon;
+            try { icon = Icons.Load(exe); } catch (Exception) { icon = SystemIcons.Application.ToBitmap(); }
+            lib.Save(e, null, icon);
+            return e.Name;
+        }
+
+        /// <summary>Shows a moving bar while work runs on another thread, then takes it away and calls done.</summary>
+        Page Background(string title, string text, Action work, Action<Exception> done)
+        {
+            Page p = new Page();
+            p.Title = title;
+            p.Text = text;
+            p.Busy = true;
+            View.Push(p);
+            InBackground(work, delegate(Exception error) { if (View.Top == p) View.Pop(); done(error); });
+            return p;
+        }
+
+        // ---- Winhanced ----
+
+        void ShowWinhanced()
+        {
+            Page p = new Page();
+            p.Title = "Winhanced";
+            p.Text = ToWinhanced + "\n\nWinhanced has no known way for another app to add to its list. The report below shows how it stores that list, so automatic adding can be built.";
+            p.Add("Make a report", "Reads Winhanced's folders and changes nothing. You see it before you share it", delegate
+            {
+                string report = null;
+                Background("Reading\u2026", "", delegate { report = Report.Make(); }, delegate(Exception error)
+                {
+                    if (error != null) { Tell("Could not make the report", error.Message); return; }
+                    Page r = new Page();
+                    r.Title = "Report";
+                    r.Text = "Names of files and fields only. No values, sign-ins or game names from inside the files.";
+                    r.Add("Save to the desktop", "Winhanced report.txt", delegate
+                    {
+                        try { File.WriteAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Winhanced report.txt"), report.Replace("\n", "\r\n")); Tell("Saved", "It is on your desktop: Winhanced report.txt"); }
+                        catch (Exception x) { Tell("Could not save it", x.Message); }
+                    }).Accent = true;
+                    r.Add("Copy it", "", delegate { try { Clipboard.SetText(report); Tell("Copied", ""); } catch (Exception x) { Tell("Could not copy it", x.Message); } });
+                    // In pieces, so that it can be scrolled with a controller.
+                    string[] lines = report.Split('\n');
+                    for (int n = 0; n < lines.Length; n += 12)
+                        r.Add("Part " + (n / 12 + 1), string.Join("\n", lines, n, Math.Min(12, lines.Length - n)), null).Lines = 1000;
+                    View.Push(r);
+                });
+            });
+            Copy(p, "Copy your shortcuts folder", lib.AppsDir);
+            View.Push(p);
         }
 
         // ---- Edit ----

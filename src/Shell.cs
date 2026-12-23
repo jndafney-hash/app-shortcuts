@@ -99,6 +99,8 @@ namespace AppShortcuts
         public int Cells;           // 0: a row of its own. Otherwise how many grid columns it takes
         public int Lines = 1;       // how many lines Detail may take
         public bool Accent;
+        public bool? Check;         // shows a check box
+        public string Sign = "+";   // on a tile without a picture
         public Bitmap Picture;
         public Func<Bitmap> Load;   // makes Picture, on another thread, once the item is on screen
         public Action Go;
@@ -154,7 +156,7 @@ namespace AppShortcuts
                 {
                     int h = (int)(72 * k);
                     if (i.Lines > 1 && i.Detail != "")
-                        h = Math.Max(h, Draw.Height(i.Detail, Draw.Font(15, k, false), inner - (int)((i.Picture != null || i.Load != null ? 104 : 40) * k)) + (int)(50 * k));
+                        h = Math.Max(h, Draw.Height(i.Detail, Draw.Font(15, k, false), inner - (int)((i.Picture != null || i.Load != null ? 104 : i.Check.HasValue ? 92 : 40) * k)) + (int)(50 * k));
                     i.Box = new Rectangle(left, y, inner, h);
                     y += h + gap;
                 }
@@ -726,7 +728,7 @@ namespace AppShortcuts
                 int size = (int)(84 * k);
                 Rectangle at = new Rectangle(r.Left + (r.Width - size) / 2, r.Top + (int)(14 * k), size, size);
                 if (i.Picture != null) g.DrawImage(i.Picture, at);
-                else if (!picture) Draw.Text(g, "+", Draw.Font(64, k, false), at, Look.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                else if (!picture) Draw.Text(g, i.Sign, Draw.Font(64, k, false), at, Look.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 Draw.Text(g, i.Title, Draw.Font(15, k, true), new Rectangle(r.Left + (int)(6 * k), at.Bottom + (int)(8 * k), r.Width - (int)(12 * k), r.Bottom - at.Bottom - (int)(12 * k)), Look.Text,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
                 return;
@@ -735,6 +737,17 @@ namespace AppShortcuts
             {
                 Draw.Text(g, i.Title, Draw.Font(i.Title.Length == 1 ? 24 : 17, k, false), r, Look.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 return;
+            }
+            if (i.Check.HasValue)
+            {
+                int size = (int)(34 * k);
+                Rectangle at = new Rectangle(inner.Left, r.Top + (r.Height - size) / 2, size, size);
+                Draw.Box(g, at, i.Check.Value ? Look.Accent : Look.Back, i.Check.Value ? Look.Focus : Look.Dim, 2 * k, 6 * k);
+                if (i.Check.Value)
+                    using (Pen pen = new Pen(Look.Text, 4 * k))
+                        g.DrawLines(pen, new[] { new PointF(at.Left + 8 * k, at.Top + 17 * k), new PointF(at.Left + 15 * k, at.Top + 24 * k), new PointF(at.Left + 27 * k, at.Top + 10 * k) });
+                inner.X += size + (int)(18 * k);
+                inner.Width -= size + (int)(18 * k);
             }
             if (picture)
             {

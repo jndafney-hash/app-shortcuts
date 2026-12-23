@@ -13,7 +13,7 @@ jobs:
         run: Install.cmd /quiet
       - name: Build tests
         shell: cmd
-        run: '"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /langversion:5 /out:tests.exe /main:Tests /resource:src\Launcher.cs,Launcher.cs /resource:VERSION,VERSION /r:Microsoft.CSharp.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll src\Core.cs src\Native.cs src\Update.cs src\Find.cs src\Shell.cs src\Ui.cs tests\Tests.cs'
+        run: '"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /langversion:5 /out:tests.exe /main:Tests /resource:src\Launcher.cs,Launcher.cs /resource:VERSION,VERSION /r:Microsoft.CSharp.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll src\Core.cs src\Native.cs src\Update.cs src\Find.cs src\GitHub.cs src\Report.cs src\Shell.cs src\Ui.cs tests\Tests.cs'
       - name: Run tests
         shell: cmd
         run: tests.exe

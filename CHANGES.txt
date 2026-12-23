@@ -1,6 +1,7 @@
 Shown in the editor when an update is offered. Newest first; keep each line short.
 
 1.4.0
+- From GitHub: check off your Windows apps to download them, shortcuts included
 - Find something to open: search everything on the device, by name or type
 - Press anything to see what it is, in plain words, and copy its path
 - Script windows are hidden unless you choose otherwise (new shortcuts)

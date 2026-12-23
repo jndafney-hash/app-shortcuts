@@ -25,6 +25,10 @@ buttons do; you can also tap it.
 | X, Y, Menu | What the bar at the bottom says |
 | LB / RB | Scroll faster; move the cursor while typing |
 
+- **From GitHub** lists the Windows apps in the public repositories of a GitHub account. Check the ones you want and choose
+  **Download**: each gets a shortcut. No sign-in needed. It takes `.exe` and `.zip` files from each repository's newest release
+  that has one; installers are left out. Downloads are kept in `C:\Users\<you>\AppShortcuts\GitHub`.
+- **Winhanced** (Menu button) can make a report of how Winhanced stores its apps, with names of files and fields only.
 - **Find something to open** (in New shortcut) lists what is on the device: apps, programs, scripts, shortcuts and more.
   **Y** searches by name or type, **X** picks a type and explains each one. Hidden files, the Windows folder, and the
   pictures and documents that belong to installed games and programs are left out.

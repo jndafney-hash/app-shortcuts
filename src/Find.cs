@@ -102,7 +102,8 @@ namespace AppShortcuts
         readonly string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         readonly string skip;
         int others;
-        volatile bool done;
+        volatile bool done, stop;
+        public void Stop() { stop = true; }
         public bool Done { get { return done; } }
         public DateTime Finished;
 
@@ -146,7 +147,7 @@ namespace AppShortcuts
             // Nearest folders first: what people look for is rarely deep down.
             Queue<KeyValuePair<DirectoryInfo, bool>> todo = new Queue<KeyValuePair<DirectoryInfo, bool>>();
             todo.Enqueue(new KeyValuePair<DirectoryInfo, bool>(new DirectoryInfo(root), false));
-            while (todo.Count > 0)
+            while (todo.Count > 0 && !stop)
             {
                 KeyValuePair<DirectoryInfo, bool> next = todo.Dequeue();
                 DirectoryInfo dir = next.Key;

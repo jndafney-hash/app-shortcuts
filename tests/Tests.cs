@@ -110,6 +110,7 @@ static class Tests
 
         string branch = Environment.GetEnvironmentVariable("GITHUB_REF_NAME");
         if (Win && branch != null) Update(branch);
+        if (Win) Online(Path.Combine(dir, "online"));
         if (Win) Touches(lib);
         if (Win) WindowsOnly(lib, dir, scripts, bat, ps1, red, cased);
         lib.Delete(lib.Entries[0]);
@@ -243,6 +244,69 @@ static class Tests
                 Check("keyboard fits " + s + " at " + dpi, keys.Height + 140 * unit <= s.Height, "" + keys.Height);
             }
 
+        // GitHub: the shapes of the owner's real releases
+        string releases = "[{\"draft\":false,\"assets\":[{\"name\":\"TrailerSaver-android.apk\",\"size\":9},{\"name\":\"version.json\",\"size\":1},{\"name\":\"TrailerSaver-windows.zip\",\"size\":123,"
+            + "\"browser_download_url\":\"https://github.com/o/r/releases/download/latest/TrailerSaver-windows.zip\",\"digest\":\"sha256:ab\",\"updated_at\":\"2026-12-21T05:42:18Z\"}]}]";
+        object repo = GitHub.Json("{\"name\":\"trailersaver\",\"description\":null}");
+        GitHubApp app = GitHub.Pick(repo, GitHub.Json(releases));
+        Eq("app name", "TrailerSaver", app.Name);
+        Eq("app date", new DateTime(2026, 12, 21, 5, 42, 18), app.Date);
+        Check("app download", app.Size == 123 && app.Sha256 == "ab" && app.About == "" && app.Url.EndsWith("windows.zip"), app.Url);
+        Eq("Android only", null, GitHub.Pick(repo, GitHub.Json("[{\"assets\":[{\"name\":\"CalmTasks.apk\"},{\"name\":\"version.json\"}]}]")));
+        Eq("no releases", null, GitHub.Pick(repo, GitHub.Json("[]")));
+        Eq("plain exe", "SteamDrmCheck", GitHub.NameOf("SteamDrmCheck.exe", "steam-drm-check"));
+        Eq("name with version", "Cool-Tool", GitHub.NameOf("Cool-Tool_v1.2.3_win-x64.zip", "r"));
+        Eq("name of nothing", "r", GitHub.NameOf("windows.zip", "r"));
+        Check("Windows first", GitHub.Score("a-win-x64.zip") > GitHub.Score("a.zip") && GitHub.Score("a-macos.zip") == 0 && GitHub.Score("a-win-arm64.zip") == 0
+            && GitHub.Score("a-setup.exe") == 0 && GitHub.Score("charm-win.zip") > 0, "");
+        Eq("account link", "some-one", GitHub.CleanAccount(" https://github.com/some-one/repo "));
+        Eq("not an account", null, GitHub.CleanAccount("no spaces"));
+
+        GitHub hub = new GitHub(dir);
+        string make = Path.Combine(dir, "make"), zip = Path.Combine(dir, "download.zip");
+        Directory.CreateDirectory(Path.Combine(make, "data"));
+        File.WriteAllText(Path.Combine(make, "trailersaver.exe"), "one");
+        File.WriteAllText(Path.Combine(make, "crashpad_handler.exe"), "a much bigger helper");
+        File.WriteAllText(Path.Combine(Path.Combine(make, "data"), "x.dll"), "x");
+        System.IO.Compression.ZipFile.CreateFromDirectory(make, zip);
+        app.Size = new FileInfo(zip).Length;
+        Refuses("damaged download", delegate { hub.Unpack(app, zip, Path.Combine(dir, "s1")); });
+        app.Sha256 = "";
+        string exe = hub.Unpack(app, zip, Path.Combine(dir, "s2"));
+        Eq("the right program", "trailersaver.exe", Path.GetFileName(exe));
+        Check("all files", File.Exists(Path.Combine(Path.Combine(hub.DirOf(app), "data"), "x.dll")), "");
+        File.WriteAllText(Path.Combine(hub.DirOf(app), "settings.txt"), "mine");
+        using (File.OpenRead(exe)) if (Win) Refuses("running", delegate { hub.Unpack(app, zip, Path.Combine(dir, "s3")); });
+        hub.Unpack(app, zip, Path.Combine(dir, "s4"));
+        Check("again, keeps the app's own files", File.Exists(Path.Combine(hub.DirOf(app), "settings.txt")), "");
+        File.SetLastWriteTimeUtc(exe, app.Date.AddMinutes(-5));
+        Check("up to date", !hub.Newer(app), "");
+        app.Date = app.Date.AddDays(1);
+        Check("newer one", hub.Newer(app), "");
+
+        v.Push(f.GitHubPage(hub, "o", new List<GitHubApp>(new[] { app }), new List<string>(new[] { "calm-tasks" })));
+        Check("newer shown", v.Top.Current.Detail.Contains("Newer version"), v.Top.Current.Detail);
+        Go(v, Nav.Start);
+        Eq("nothing checked", "Nothing is checked", v.Top.Title);
+        Go(v, Nav.Back, Nav.Select);
+        Eq("checked", (bool?)true, v.Top.Current.Check);
+        v.PopTo(home);
+        Eq("shortcut made", "TrailerSaver", f.AddDownloaded(app, exe));
+        Eq("only once", "TrailerSaver", f.AddDownloaded(app, exe));
+        Eq("one more", had + 1, lib.Entries.Count);
+        lib.Delete(lib.Entries[lib.Entries.Count - 1]);
+
+        // The report must never give away what is in Winhanced's files.
+        string win = Path.Combine(dir, "Winhanced");
+        Directory.CreateDirectory(win);
+        File.WriteAllText(Path.Combine(win, "library.json"), "{\"apps\":[{\"name\":\"App Shortcuts Editor\",\"token\":\"SECRET\",\"on\":true}],\"someone@example.com\":{\"id\":5},\"76561198000000000\":1}");
+        File.WriteAllText(Path.Combine(win, "library.db"), "SQLite\0CREATE TABLE Apps (Id INTEGER, Path TEXT DEFAULT 'SECRET')\0row SECRET");
+        System.Text.StringBuilder told = new System.Text.StringBuilder();
+        Report.Folder(told, win);
+        string t2 = told.ToString();
+        Check("report is useful", t2.Contains("apps: [1 x { name: text, token: text, on: yes/no }]") && t2.Contains("table Apps: Id INTEGER, Path TEXT") && t2.Contains("App Shortcuts is in here"), t2);
+        Check("report keeps secrets", !t2.Contains("SECRET") && !t2.Contains("example.com") && !t2.Contains("7656"), t2);
+
         string used = null;
         f.Find(finder, delegate(string target, string name) { used = target + "|" + name; });
         Eq("launchable ones", "5 found.", v.Top.Text);
@@ -333,6 +397,26 @@ static class Tests
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool InjectTouchInput(int count, ref Touch t);
 
+    // The real thing, over the network, with this project's own GitHub account.
+    static void Online(string dir)
+    {
+        GitHub hub = new GitHub(dir);
+        List<string> without = new List<string>();
+        List<GitHubApp> apps;
+        try { apps = hub.List(hub.Account, without); }
+        catch (UserError e) { Console.WriteLine("      GitHub: skipped, " + e.Message); return; } // shared machines run out of questions
+        foreach (GitHubApp a in apps) Console.WriteLine("      GitHub: " + a.Name + ", " + a.File + ", " + Finder.Size(a.Size) + ", " + a.Date);
+        Console.WriteLine("      GitHub: nothing for Windows in " + string.Join(", ", without.ToArray()));
+        Check("GitHub has apps", apps.Count > 0, "");
+        foreach (GitHubApp a in apps)
+        {
+            int last = 0;
+            string exe = hub.Install(a, delegate(int n) { last = n; });
+            Check("downloaded " + a.Name, File.Exists(exe) && last == 100 && !hub.Newer(a), exe + " " + last);
+            Console.WriteLine("      GitHub: " + exe.Substring(dir.Length));
+        }
+    }
+
     static void Pump(int ms)
     {
         for (int i = 0; i < ms / 10; i++) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(10); }
@@ -353,10 +437,13 @@ static class Tests
         Stopwatch clock = Stopwatch.StartNew();
         Finder all = new Finder("");
         all.Start();
-        while (!all.Done && clock.ElapsedMilliseconds < 60000) Thread.Sleep(100);
+        while (!all.Done && clock.ElapsedMilliseconds < 15000) Thread.Sleep(100);
+        bool complete = all.Done; // these machines have millions of files
+        all.Stop();
+        while (!all.Done) Thread.Sleep(100);
         List<Found> found = all.From(0), apps = found.FindAll(delegate(Found one) { return one.Kind == Kind.App; });
         int located = apps.FindAll(delegate(Found one) { return Native.AppPath(one.Target) != null; }).Count;
-        Console.WriteLine("      this machine: " + found.Count + " found in " + clock.ElapsedMilliseconds + " ms, done " + all.Done + ", " + apps.Count + " apps, " + located + " with a path");
+        Console.WriteLine("      this machine: " + found.Count + " found in " + clock.ElapsedMilliseconds + " ms, all of it: " + complete + ", " + apps.Count + " apps, " + located + " with a path");
         Check("finds what is on the machine", apps.Count > 0 && located > 0 && found.Exists(delegate(Found one) { return one.Kind.Group == Group.Program; }), "");
         Eq("no controller, no input", Nav.None, new Pad().Poll(0));
         MainForm f = new MainForm(lib, false);
