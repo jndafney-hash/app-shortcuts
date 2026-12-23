@@ -52,7 +52,7 @@ static class Tests
     {
         if (argv.Length == 3) return Unelevated(argv[1], argv[2]);
         string dir = Path.Combine(Path.GetTempPath(), "as tests " + Guid.NewGuid().ToString("N").Substring(0, 6));
-        string scripts = Path.Combine(dir, "my scripts & more");
+        string scripts = Path.Combine(dir, "my [scripts] & Jo's");
         Directory.CreateDirectory(scripts);
 
         Eq("safe name strips", "AB C", Names.Safe(" A/B: C?. "));
@@ -71,7 +71,7 @@ static class Tests
         Check("bat quoting", c.Args == "/s /c \"\"" + bat + "\" a\"", c.Args);
         System.Xml.XmlDocument doc = new System.Xml.XmlDocument();
         doc.LoadXml(Tasks.Xml(c, "S-1-1-0"));
-        Check("task xml keeps &", doc.InnerText.Contains("scripts & more"), doc.InnerText);
+        Check("task xml keeps &", doc.InnerText.Contains("scripts] & Jo's"), doc.InnerText);
 
         Library lib = new Library(Path.Combine(dir, "lib"), Path.Combine(dir, "menu"));
         Bitmap red = new Bitmap(300, 100);

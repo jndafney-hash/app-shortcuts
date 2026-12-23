@@ -488,8 +488,13 @@ namespace AppShortcuts
             string file = c.File, args = c.Args;
             if (c.Hidden)
             {
-                // A task can't hide a console window by itself; conhost can.
-                args = "--headless \"" + file + "\" " + args;
+                // A task can't hide a console window by itself; conhost can. It breaks nested quotes,
+                // though, so the real command travels inside an encoded PowerShell one.
+                string ps = "Start-Process -WindowStyle Hidden -FilePath " + Quote(file)
+                    + (args.Length > 0 ? " -ArgumentList " + Quote(args) : "")
+                    + (c.WorkDir.Length > 0 ? " -WorkingDirectory " + Quote(c.WorkDir) : "");
+                args = "--headless " + Path.Combine(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell\\v1.0"), "powershell.exe")
+                    + " -NoProfile -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(ps));
                 file = Path.Combine(Environment.SystemDirectory, "conhost.exe");
             }
             return "<?xml version=\"1.0\"?><Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">"
@@ -502,6 +507,14 @@ namespace AppShortcuts
                 + (args.Length > 0 ? "<Arguments>" + Esc(args) + "</Arguments>" : "")
                 + (c.WorkDir.Length > 0 ? "<WorkingDirectory>" + Esc(c.WorkDir) + "</WorkingDirectory>" : "")
                 + "</Exec></Actions></Task>";
+        }
+
+        static string Quote(string s)
+        {
+            // PowerShell also ends a string at the curly single quotes.
+            StringBuilder b = new StringBuilder("'");
+            foreach (char c in s) { b.Append(c); if (c == '\'' || (c >= '\u2018' && c <= '\u201B')) b.Append(c); }
+            return b.Append('\'').ToString();
         }
 
         static string Esc(string s) { return System.Security.SecurityElement.Escape(s); }
