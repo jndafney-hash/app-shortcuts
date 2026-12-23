@@ -490,9 +490,10 @@ namespace AppShortcuts
             {
                 // A task can't hide a console window by itself; conhost can. It breaks nested quotes,
                 // though, so the real command travels inside an encoded PowerShell one.
-                string ps = "Start-Process -WindowStyle Hidden -FilePath " + Quote(file)
-                    + (args.Length > 0 ? " -ArgumentList " + Quote(args) : "")
-                    + (c.WorkDir.Length > 0 ? " -WorkingDirectory " + Quote(c.WorkDir) : "");
+                // Start-Process would treat [ and ] in a path as wildcards, so start it through .NET.
+                string ps = "$p = New-Object Diagnostics.ProcessStartInfo " + Quote(file) + ", " + Quote(args)
+                    + "; $p.WorkingDirectory = " + Quote(c.WorkDir)
+                    + "; $p.WindowStyle = 'Hidden'; [void][Diagnostics.Process]::Start($p)";
                 args = "--headless " + Path.Combine(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell\\v1.0"), "powershell.exe")
                     + " -NoProfile -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(ps));
                 file = Path.Combine(Environment.SystemDirectory, "conhost.exe");
