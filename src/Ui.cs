@@ -155,7 +155,7 @@ namespace AppShortcuts
 
         Entry Current { get { return list.SelectedItems.Count == 0 ? null : (Entry)list.SelectedItems[0].Tag; } }
 
-        void Buttons() { edit.Enabled = test.Enabled = remove.Enabled = Current != null; }
+        void Buttons() { edit.Visible = test.Visible = remove.Visible = Current != null; }
 
         public static Entry FromFile(string file)
         {
