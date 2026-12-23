@@ -356,6 +356,8 @@ static class Tests
     static void Update(string branch)
     {
         string exe = Library.Open().EditorExe;
+        // GitHub may serve the old file for up to five minutes after a push.
+        for (int i = 0; i < 36 && Updater.Latest(branch) < Updater.Installed; i++) Thread.Sleep(10000);
         Eq("latest version", Updater.Installed, Updater.Latest(branch));
         Check("notes on GitHub", Updater.Notes(branch, new Version("0.0")).StartsWith("\u2022 "), "");
         DateTime before = File.GetLastWriteTimeUtc(exe);
