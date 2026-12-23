@@ -202,6 +202,15 @@ static class Tests
         Go(v, Nav.Select); To(v, "Delete"); Go(v, Nav.Select, Nav.Down, Nav.Select);
         Check("deleted", v.Top == home && lib.Entries.Count == had, v.Top.Title);
 
+        foreach (Size s in new[] { new Size(1280, 720), new Size(1280, 800), new Size(1920, 1080), new Size(1920, 1200), new Size(2560, 1600) })
+            foreach (float dpi in new[] { 1, 1.5f, 2, 3 })
+            {
+                float unit = PageView.Unit(s.Width, s.Height, dpi);
+                Page keys = new KeyboardPage("", "", null);
+                keys.Arrange(s.Width, unit);
+                Check("keyboard fits " + s + " at " + dpi, keys.Height + 140 * unit <= s.Height, "" + keys.Height);
+            }
+
         // Every item can be reached with directions alone.
         Page grid = new Page();
         for (int i = 0; i < 23; i++) { Item t = grid.Add("" + i, "", null); t.Cells = i == 0 || i == 12 ? 0 : 1; }
@@ -264,7 +273,7 @@ static class Tests
     struct Touch
     {
         public int Type, Id, Frame, Flags; public IntPtr Device, Window;
-        public int X, Y, HX, HY, RawX, RawY, RawHX, RawHY, Time, History, Data, KeyStates; public long Counter; public int Change;
+        public int X, Y, HX, HY, RawX, RawY, RawHX, RawHY, Time, History, Data, KeyStates; public long Counter; public int Change, Padding;
         public int TouchFlags, Mask, L, T, R, B, RL, RT, RR, RB, Orientation, Pressure;
     }
     [DllImport("user32.dll", SetLastError = true)]
@@ -307,7 +316,7 @@ static class Tests
         Finger(v, x, y - 150, Up); Pump(600);
         Check("swipe scrolls and opens nothing", v.Top == p && p.Scroll > 60, v.Top.Title + " " + p.Scroll + " of " + p.Height + " in " + v.Content);
         Finger(v, 50, 36, Down);
-        Pump(1500); // a long press must not turn into a right click
+        for (int i = 0; i < 15; i++) { Finger(v, 50, 36, Move); Pump(80); } // a long press must not turn into a right click
         Finger(v, 50, 36, Up); Pump(300);
         Eq("tap goes back", "App Shortcuts", v.Top.Title);
         f.Close(); f.Dispose();

@@ -409,14 +409,22 @@ namespace AppShortcuts
             Reveal();
         }
 
+        /// <summary>
+        /// The size of a design unit. As big as Windows' own scaling, or bigger on a large screen since it is seen from
+        /// arm's length, but never so big that the on-screen keyboard (670 units with the bars) doesn't fit.
+        /// </summary>
+        public static float Unit(int width, int height, float dpi)
+        {
+            return Math.Max(Math.Min(dpi, Math.Min(width / 640f, height / 670f)), Math.Min(height / 720f, width / 960f));
+        }
+
         /// <summary>Call after changing the items of the top page.</summary>
         public void Relayout()
         {
             if (Top == null || Width == 0) return;
             float dpi;
             using (Graphics g = CreateGraphics()) dpi = g.DpiX / 96f;
-            // At least as big as Windows' own scaling, and never less than 1/720 of the height: a handheld is held at arm's length.
-            k = Math.Max(Math.Min(dpi, Width / 640f), Math.Min(Height / 720f, Width / 960f));
+            k = Unit(Width, Height, dpi);
             int header = (int)(72 * k), footer = (int)(68 * k);
             content = new Rectangle(0, header, Width, Math.Max(1, Height - header - footer));
             Top.Arrange(Width, k);

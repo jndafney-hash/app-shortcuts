@@ -15,8 +15,19 @@ so launchers see it as an ordinary installed app.
 
 ## Use
 
-- **New shortcut**: pick a file, script, folder or installed app, then set the name and icon. **Quick add** has File Explorer and a few others.
-- **Test** opens it just as a launcher would.
+It is full screen and works with a controller, touch, or a keyboard and mouse. The bar at the bottom shows what the
+buttons do; you can also tap it.
+
+| Controller | Does |
+| --- | --- |
+| D-pad or left stick | Move |
+| A / B | Select / back |
+| X, Y, Menu | What the bar at the bottom says |
+| LB / RB | Scroll faster; move the cursor while typing |
+
+- **New shortcut**: pick an installed app, script, folder, or a ready-made one such as File Explorer, then set the name and icon and choose **Save**.
+- Select a shortcut to **open**, **edit** or **delete** it.
+- **F11** switches between full screen and a window.
 - Then run **Scan apps** in Winhanced again and tick the new shortcut.
 
 If a shortcut isn't in the scan, add its `.exe` by hand in Winhanced's **Other** library. They are in
@@ -30,6 +41,9 @@ If a shortcut isn't in the scan, add its `.exe` by hand in Winhanced's **Other**
 | Administrator, no prompt | Windows asks once, when you save. Uses a scheduled task that only administrators can change |
 | Administrator, ask every time | The usual Yes/No prompt |
 
+Windows shows its admin prompt on its own secure screen, which this app can't control. If your controller
+doesn't work there, tap **Yes**.
+
 With "no prompt", any program that can edit your *script file* can get admin rights through it. Use it for
 scripts you trust. Folders, Store apps and links can't run as administrator; that is a Windows limit.
 
@@ -41,7 +55,7 @@ and an antivirus may ask about them.
 ## Updates
 
 The editor checks this repository when it opens. If there is a newer version, a card at the top says what's new:
-choose **Update now** and it downloads, rebuilds itself and restarts. Your shortcuts are kept. **Check for updates**
+select it and it downloads, rebuilds itself and restarts. Your shortcuts are kept. **Check for updates**
 looks right away.
 
 To publish an update, add what's new to `CHANGES.txt`, raise the number in `VERSION`, and merge into `main`. Once the tests

@@ -1,5 +1,10 @@
 Shown in the editor when an update is offered. Newest first; keep each line short.
 
+1.3.0
+- Made for Xbox mode: full screen, big tiles, all by controller or touch
+- On-screen keyboard and file browser that work with a controller
+- App search, and icons borrowed from any installed app
+
 1.2.0
 - Updates now show in a card with what's new
 - One tap to update, with progress and Retry
