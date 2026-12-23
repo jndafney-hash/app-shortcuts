@@ -33,7 +33,7 @@ namespace AppShortcuts
                     Native.WriteLink(Path.Combine(lib.StartMenu, Names.Editor + ".lnk"), typeof(Program).Assembly.Location, Names.Editor);
                     return 0;
                 }
-                Application.Run(new MainForm(lib));
+                Application.Run(new MainForm(lib, args.Length == 1 && args[0] == UpdateCard.Restarted));
                 return 0;
             }
             catch (Exception e) { Look.Error(null, e); return 1; }
@@ -84,20 +84,75 @@ namespace AppShortcuts
         }
     }
 
+    /// <summary>The card at the top of the window: an update to install, its progress, or how it went.</summary>
+    class UpdateCard : TableLayoutPanel
+    {
+        public const string Restarted = "--updated";
+        readonly Label title = new Label(), text = new Label();
+        readonly ProgressBar progress = new ProgressBar();
+        readonly Button action;
+        Action onAction;
+
+        public UpdateCard()
+        {
+            Dock = DockStyle.Top;
+            AutoSize = true;
+            Visible = false;
+            BackColor = Color.FromArgb(28, 58, 104);
+            Padding = new Padding(16, 12, 8, 6);
+            ColumnCount = 2;
+            ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            title.AutoSize = text.AutoSize = true;
+            title.Font = new Font(Look.Font, FontStyle.Bold);
+            title.UseMnemonic = text.UseMnemonic = false;
+            title.Margin = new Padding(0);
+            text.Margin = new Padding(0, 4, 8, 6);
+            text.ForeColor = Color.FromArgb(208, 220, 240);
+            progress.Style = ProgressBarStyle.Marquee;
+            progress.Dock = DockStyle.Top;
+            progress.Height = 8;
+            progress.Margin = new Padding(0, 0, 8, 8);
+            action = Look.Button("", delegate { onAction(); });
+            action.BackColor = Look.Accent;
+            action.Anchor = AnchorStyles.Right;
+            Controls.Add(title, 0, 0);
+            Controls.Add(text, 0, 1);
+            Controls.Add(progress, 0, 2);
+            Controls.Add(action, 1, 0);
+            SetRowSpan(action, 3);
+        }
+
+        /// <summary>Without a button, the card shows that something is going on.</summary>
+        public void Set(string heading, string body, string button, Action click)
+        {
+            title.Text = heading;
+            text.Text = body;
+            text.Visible = body != "";
+            progress.Visible = button == null;
+            action.Visible = button != null;
+            action.Text = button ?? "";
+            onAction = click;
+            Visible = true;
+        }
+    }
+
     class MainForm : Form
     {
         readonly Library lib;
         readonly ListView list = new ListView();
         readonly ImageList images = new ImageList();
         readonly Button edit, test, remove, update;
-        Version offered;    // the newer version the update button will install
+        readonly FlowLayoutPanel bar = new FlowLayoutPanel();
+        readonly UpdateCard card = new UpdateCard();
+        bool updating;
+        DateTime checkedAt;     // when it last looked for updates
 
-        public MainForm(Library library)
+        public MainForm(Library library, bool updated)
         {
             lib = library;
             Look.Form(this, Names.Editor, 980, 640);
 
-            FlowLayoutPanel bar = new FlowLayoutPanel();
             bar.Dock = DockStyle.Top;
             bar.AutoSize = true;
             bar.Padding = new Padding(12, 12, 4, 4);
@@ -117,7 +172,7 @@ namespace AppShortcuts
             remove = Look.Button("Delete", delegate { Remove(); });
             bar.Controls.AddRange(new Control[] { add, quick, edit, test, remove });
 
-            update = Look.Button("Check for updates", delegate { if (offered == null) CheckForUpdate(true); else InstallUpdate(); });
+            update = Look.Button("Check for updates", delegate { CheckForUpdate(true); });
             bar.Controls.Add(update);
             Text += "  " + Updater.Installed;
             Shown += delegate
@@ -125,6 +180,11 @@ namespace AppShortcuts
                 InBackground(delegate { Updater.CleanUp(lib.EditorExe); }, delegate { });
                 CheckForUpdate(false);
             };
+            // A handheld sleeps rather than closing programs, so look again when it comes back.
+            Activated += delegate { if (checkedAt != DateTime.MinValue && DateTime.UtcNow - checkedAt > TimeSpan.FromHours(1)) CheckForUpdate(false); };
+            // Closing halfway could leave no editor behind.
+            FormClosing += delegate(object s, FormClosingEventArgs e) { if (updating && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
+            if (updated) card.Set("Updated to version " + Updater.Installed, "Your shortcuts were kept.", "OK", card.Hide);
 
             images.ImageSize = new Size(96, 96);
             images.ColorDepth = ColorDepth.Depth32Bit;
@@ -151,6 +211,7 @@ namespace AppShortcuts
             Controls.Add(list);
             Controls.Add(help);
             Controls.Add(bar);
+            Controls.Add(card);
 
             AllowDrop = true;
             DragEnter += delegate(object s, DragEventArgs e) { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
@@ -174,40 +235,54 @@ namespace AppShortcuts
             w.RunWorkerAsync();
         }
 
-        /// <summary>The check at startup stays silent unless there is something to install.</summary>
+        /// <summary>Checks the user didn't ask for stay silent unless there is something to install.</summary>
         void CheckForUpdate(bool asked)
         {
+            if (updating || !update.Enabled) return;
             Version latest = null;
+            string notes = "";
+            checkedAt = DateTime.UtcNow;
             update.Enabled = false;
-            InBackground(delegate { latest = Updater.Latest(Updater.Branch); }, delegate(Exception error)
+            InBackground(delegate
+            {
+                latest = Updater.Latest(Updater.Branch);
+                if (latest <= Updater.Installed) return;
+                try { notes = Updater.Notes(Updater.Branch, Updater.Installed); } catch (Exception) { } // nice to have
+            }, delegate(Exception error)
             {
                 update.Enabled = true;
                 if (error == null && latest > Updater.Installed)
                 {
-                    offered = latest;
-                    update.Text = "Update to " + latest;
-                    update.BackColor = Look.Accent;
-                    if (asked) InstallUpdate();
+                    update.Visible = false;
+                    card.Set("Update available: version " + latest, (notes == "" ? "" : notes + "\n") + "Your shortcuts are kept.", "Update now", InstallUpdate);
                 }
-                else if (asked && error != null) Look.Error(this, new Exception("Could not check for updates.\n\n" + error.Message));
-                else if (asked) MessageBox.Show(this, "You have the latest version (" + Updater.Installed + ").", Names.Editor);
+                else if (asked && error != null) card.Set("Could not check for updates", error.Message, "Retry", delegate { card.Hide(); CheckForUpdate(true); });
+                else if (asked) card.Set("You have the latest version", "Version " + Updater.Installed, "OK", card.Hide);
             });
         }
 
         void InstallUpdate()
         {
-            if (MessageBox.Show(this, "Update from " + Updater.Installed + " to " + offered + "?\n\nThe editor will restart. Your shortcuts are kept.", Names.Editor,
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            Enabled = false;
-            update.Text = "Updating\u2026";
-            InBackground(delegate { Updater.Install(Updater.Branch, lib.EditorExe); }, delegate(Exception error)
+            Busy(true);
+            InBackground(delegate
             {
-                Enabled = true;
-                update.Text = "Update to " + offered;
-                if (error != null) { Look.Error(this, error); return; }
-                using (Process.Start(lib.EditorExe)) { }
+                Updater.Install(Updater.Branch, lib.EditorExe, delegate(string step)
+                {
+                    BeginInvoke((MethodInvoker)delegate { if (updating) card.Set(step, "The editor restarts when it is done.", null, null); });
+                });
+            }, delegate(Exception error)
+            {
+                Busy(false);
+                if (error != null) { card.Set("The update did not install", error.Message, "Retry", InstallUpdate); return; }
+                using (Process.Start(lib.EditorExe, UpdateCard.Restarted)) { }
                 Close();
             });
+        }
+
+        void Busy(bool on)
+        {
+            updating = on;
+            bar.Enabled = list.Enabled = AllowDrop = !on;
         }
 
         void Buttons() { edit.Visible = test.Visible = remove.Visible = Current != null; }

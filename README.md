@@ -40,10 +40,11 @@ and an antivirus may ask about them.
 
 ## Updates
 
-The editor checks this repository each time it opens and shows an **Update to ...** button when there is a newer
-version. It downloads and rebuilds itself, then restarts. Your shortcuts are kept.
+The editor checks this repository when it opens. If there is a newer version, a card at the top says what's new:
+choose **Update now** and it downloads, rebuilds itself and restarts. Your shortcuts are kept. **Check for updates**
+looks right away.
 
-To publish an update, merge the change into `main` and raise the number in `VERSION`.
+To publish an update, add what's new to `CHANGES.txt`, raise the number in `VERSION`, and merge into `main`.
 
 ## Uninstall
 

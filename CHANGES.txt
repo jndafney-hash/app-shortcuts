@@ -1,0 +1,9 @@
+Shown in the editor when an update is offered. Newest first; keep each line short.
+
+1.2.0
+- Updates now show in a card with what's new
+- One tap to update, with progress and Retry
+- Tells you when an update has finished
+
+1.1.0
+- Updates from inside the editor

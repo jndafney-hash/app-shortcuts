@@ -39,9 +39,38 @@ namespace AppShortcuts
                 return new Version(w.DownloadString("https://raw.githubusercontent.com/" + Repo + "/" + branch + "/VERSION").Trim());
         }
 
-        /// <summary>Downloads, builds and installs the branch over exe, which may be running. On failure the old exe stays.</summary>
-        public static void Install(string branch, string exe)
+        /// <summary>What changed since the given version, from CHANGES.txt on the branch.</summary>
+        public static string Notes(string branch, Version since)
         {
+            using (WebClient w = Client())
+            {
+                w.Encoding = System.Text.Encoding.UTF8;
+                return NotesSince(w.DownloadString("https://raw.githubusercontent.com/" + Repo + "/" + branch + "/CHANGES.txt"), since);
+            }
+        }
+
+        /// <summary>The "- " lines under every version heading newer than since.</summary>
+        public static string NotesSince(string changes, Version since)
+        {
+            string notes = "";
+            bool newer = false;
+            foreach (string raw in changes.Split('\n'))
+            {
+                string line = raw.Trim();
+                Version v;
+                if (Version.TryParse(line, out v)) newer = v > since;
+                else if (newer && line.StartsWith("- ")) notes += (notes == "" ? "" : "\n") + "\u2022 " + line.Substring(2);
+            }
+            return notes;
+        }
+
+        /// <summary>
+        /// Downloads, builds and installs the branch over exe, which may be running. On failure the old exe stays.
+        /// step is told what is happening, on the calling thread.
+        /// </summary>
+        public static void Install(string branch, string exe, Action<string> step)
+        {
+            step("Downloading\u2026");
             string dir = Path.Combine(Path.GetTempPath(), "AppShortcutsUpdate-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try
@@ -54,6 +83,7 @@ namespace AppShortcuts
                 string install = top.Length == 1 ? Path.Combine(top[0], "Install.cmd") : "";
                 if (!File.Exists(install)) throw new UserError("The downloaded update is not complete. Try again later.");
 
+                step("Installing\u2026");
                 // Windows won't overwrite a running program but does let it be renamed.
                 CleanUp(exe);
                 string old = OldName(exe);

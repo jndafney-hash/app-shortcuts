@@ -98,6 +98,11 @@ static class Tests
         lib.Save(cased, renamed, red);
         Check("rename by case", File.Exists(lib.ExeOf(cased)) && lib.Entries.Count == 1, "");
 
+        string changes = "Heading\r\n\r\n1.10.0\r\n- c\r\n1.9.0\r\n- b\r\n1.2.0\r\n- a";
+        Eq("notes since", "\u2022 c\n\u2022 b", Updater.NotesSince(changes, new Version("1.2.0")));
+        Eq("no notes", "", Updater.NotesSince(changes, new Version("1.10.0")));
+        Check("this version has notes", Updater.NotesSince(File.ReadAllText("CHANGES.txt"), new Version("1.1.0")).Length > 0, "");
+
         string branch = Environment.GetEnvironmentVariable("GITHUB_REF_NAME");
         if (Win && branch != null) Update(branch);
         if (Win) WindowsOnly(lib, dir, scripts, bat, ps1, red, cased);
@@ -112,12 +117,15 @@ static class Tests
     {
         string exe = Library.Open().EditorExe;
         Eq("latest version", Updater.Installed, Updater.Latest(branch));
+        Check("notes on GitHub", Updater.Notes(branch, new Version("0.0")).StartsWith("\u2022 "), "");
         DateTime before = File.GetLastWriteTimeUtc(exe);
         using (Process running = Process.Start(exe))
         {
             Thread.Sleep(3000);
             Check("editor stays open", !running.HasExited, "it closed");
-            Updater.Install(branch, exe);
+            string steps = "";
+            Updater.Install(branch, exe, delegate(string s) { steps += s; });
+            Eq("update steps", "Downloading\u2026Installing\u2026", steps);
             Check("update replaced the running editor", File.GetLastWriteTimeUtc(exe) > before && File.Exists(exe + ".old"), "");
             running.Kill();
             running.WaitForExit();
@@ -126,13 +134,13 @@ static class Tests
         Check("old editor removed", !File.Exists(exe + ".old"), "");
         before = File.GetLastWriteTimeUtc(exe);
         bool threw = false;
-        try { Updater.Install("no-such-branch", exe); } catch (Exception) { threw = true; }
+        try { Updater.Install("no-such-branch", exe, delegate { }); } catch (Exception) { threw = true; }
         Check("failed download keeps the editor", threw && File.GetLastWriteTimeUtc(exe) == before, "");
         // Make the build itself fail by hiding the compiler from Install.cmd.
         string windir = Environment.GetEnvironmentVariable("WINDIR");
         threw = false;
         Environment.SetEnvironmentVariable("WINDIR", "C:\\nowhere");
-        try { Updater.Install(branch, exe); } catch (Exception) { threw = true; }
+        try { Updater.Install(branch, exe, delegate { }); } catch (Exception) { threw = true; }
         Environment.SetEnvironmentVariable("WINDIR", windir);
         Check("failed build puts the editor back", threw && File.GetLastWriteTimeUtc(exe) == before && !File.Exists(exe + ".old"), "");
     }
