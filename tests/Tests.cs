@@ -66,7 +66,8 @@ static class Tests
         string bat = Path.Combine(scripts, "fix it.bat"), ps1 = Path.Combine(scripts, "tdp.ps1");
         // "net session" works only with admin rights. %CD% proves the working folder.
         File.WriteAllText(bat, "@echo off\r\nset A=user\r\nnet session >nul 2>&1 && set A=admin\r\n>\"%~dp0%~1.tmp\" echo \"%A%|%~2|%CD%\"\r\nmove \"%~dp0%~1.tmp\" \"%~dp0%~1.txt\" >nul\r\n");
-        File.WriteAllText(ps1, "param($o,$v)\r\n\"$v|$pwd\" | Out-File -Encoding ascii -LiteralPath \"$PSScriptRoot\\$o.txt\"\r\n");
+        // Not $pwd: Windows PowerShell gets that wrong when the folder has [ ] in its name.
+        File.WriteAllText(ps1, "param($o,$v)\r\n\"$v|$([Environment]::CurrentDirectory)\" | Out-File -Encoding ascii -LiteralPath \"$PSScriptRoot\\$o.txt\"\r\n");
         Command c = Command.Resolve(E("x", "\"" + bat + "\"", "a", RunMode.Normal));
         Check("bat quoting", c.Args == "/s /c \"\"" + bat + "\" a\"", c.Args);
         System.Xml.XmlDocument doc = new System.Xml.XmlDocument();
