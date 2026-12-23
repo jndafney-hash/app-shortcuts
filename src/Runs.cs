@@ -11,8 +11,8 @@ namespace AppShortcuts
     public class Run
     {
         public DateTime Start;
-        public bool Running, Stopped, Hidden;   // Stopped: it was ended before it could finish
-        public int Code;
+        public bool Running, Stopped;   // Stopped: it was ended before it could finish
+        public int Code, Process;               // Process: the launcher
         public string Output;                   // null if it is not known
 
         public bool Failed { get { return !Running && (Stopped || Code != 0); } }
@@ -37,11 +37,22 @@ namespace AppShortcuts
             if (l.Length > 3) r.Code = int.Parse(l[3], CultureInfo.InvariantCulture);
             else
             {
-                try { using (Process p = Process.GetProcessById(int.Parse(l[1]))) r.Running = Names.Same(p.ProcessName, process); } catch (Exception) { }
+                r.Process = int.Parse(l[1]);
+                try { using (Process p = System.Diagnostics.Process.GetProcessById(r.Process)) r.Running = Names.Same(p.ProcessName, process); } catch (Exception) { }
                 r.Stopped = !r.Running;
             }
             if (l[2] != "") r.Output = Tail(Path.Combine(dir, Path.GetFileName(l[2])));
             return r;
+        }
+
+        /// <summary>Ends a script that is stuck, with everything it started.</summary>
+        public void End()
+        {
+            if (!Running || Process == 0) return;
+            ProcessStartInfo p = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/f /t /pid " + Process);
+            p.UseShellExecute = false;
+            p.CreateNoWindow = true;
+            using (Process k = System.Diagnostics.Process.Start(p)) k.WaitForExit(10000);
         }
 
         static string Tail(string file)

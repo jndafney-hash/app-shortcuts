@@ -105,9 +105,11 @@ namespace AppShortcuts
             string text = "";
             try { using (StreamReader r = new StreamReader(t)) { char[] b = new char[300000]; text = new string(b, 0, r.ReadBlock(b, 0, b.Length)); } } catch (Exception) { }
             Run run = Run.Of(lib, e, Tasks.Results());
+            bool stuck = run != null && run.Running && run.Process != 0;
             string said = run == null ? "" : run.Output ?? "";
             if (e.Window == ScriptWindow.Hide && Asks.IsMatch(text))
-                l.Add(new Problem("The script waits for an answer that you can't see", "It asks something or waits for a key, but its window is hidden. The window will be shown.", delegate(Entry x) { x.Window = ScriptWindow.Show; }));
+                l.Add(new Problem("The script waits for an answer that you can't see", "It asks something or waits for a key, but its window is hidden. The window will be shown." + (stuck ? " The one that is waiting now will be closed." : ""),
+                    delegate(Entry x) { if (stuck) run.End(); x.Window = ScriptWindow.Show; }));
             // A script that asks for administrator itself is fine as it is.
             bool asksItself = Regex.IsMatch(text, @"-Verb\s+['""]?runas|""runas""", RegexOptions.IgnoreCase);
             if (e.Mode == RunMode.Normal && (Denied.IsMatch(said) || (Admin.IsMatch(text) && !asksItself)))

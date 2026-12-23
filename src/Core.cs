@@ -328,13 +328,15 @@ namespace AppShortcuts
         /// </summary>
         public void Refresh()
         {
+            if (Directory.Exists(Old))
+                foreach (string f in Directory.GetFiles(Old)) try { File.Delete(f); } catch (Exception) { } // still running
             string mark = Path.Combine(Root, "launchers.txt");
             if (File.Exists(mark) && File.ReadAllText(mark) == "2") return;
             foreach (Entry e in Entries.ToArray())
             {
                 if (e.Mode == RunMode.AdminSilent || !Command.IsScript(e.Target) || !File.Exists(ExeOf(e)) || !File.Exists(IconOf(e))) continue;
                 string tmp = Path.Combine(Path.GetTempPath(), "AppShortcuts-" + Guid.NewGuid().ToString("N") + ".exe");
-                try { Compile(e, Command.Resolve(e), IconOf(e), tmp); File.Copy(tmp, ExeOf(e), true); }
+                try { Compile(e, Command.Resolve(e), IconOf(e), tmp); Remove(ExeOf(e)); File.Copy(tmp, ExeOf(e), true); }
                 catch (Exception) { } // it keeps working as it did
                 finally { try { File.Delete(tmp); } catch (Exception) { } }
             }
@@ -393,10 +395,22 @@ namespace AppShortcuts
         {
             File.Delete(LinkOfIfAny(e));
             if (!Directory.Exists(DirOf(e))) return;
-            File.Delete(ExeOf(e));
+            Remove(ExeOf(e));
             File.Delete(IconOf(e));
             if (Directory.GetFileSystemEntries(DirOf(e)).Length == 0) Directory.Delete(DirOf(e));
             try { if (Directory.Exists(LogOf(e))) Directory.Delete(LogOf(e), true); } catch (Exception) { } // still running
+        }
+
+        string Old { get { return Path.Combine(Root, "Old"); } }
+
+        /// <summary>Windows won't delete a launcher whose script is still running, but does let it be moved out of the way.</summary>
+        void Remove(string file)
+        {
+            try { File.Delete(file); return; }
+            catch (UnauthorizedAccessException) { }
+            catch (IOException) { }
+            Directory.CreateDirectory(Old);
+            File.Move(file, Path.Combine(Old, Guid.NewGuid().ToString("N") + ".exe"));
         }
 
         string LinkOfIfAny(Entry e)

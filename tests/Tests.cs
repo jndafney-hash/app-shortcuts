@@ -637,6 +637,30 @@ static class Tests
         Check("unblocked", !Native.IsBlocked(failing1) && File.Exists(failing1), "");
         lib.Delete(y);
 
+        // Stuck on a question nobody can see: it can still be fixed, and nothing stays behind
+        string asks = Path.Combine(scripts, "asks.bat");
+        File.WriteAllText(asks, "@echo off\r\necho Sure?\r\npause\r\n");
+        Entry stuck = E("Stuck", asks, "", RunMode.Normal);
+        lib.Save(stuck, null, red);
+        Process launcher = Process.Start(lib.ExeOf(stuck));
+        Check("waits", !launcher.WaitForExit(3000), "");
+        Run rs = Run.Of(lib, stuck, null);
+        Check("still running", rs.Running && rs.Output.StartsWith("Sure?"), rs.Summary + rs.Output);
+        lib.Save(stuck.Copy(), stuck, red);
+        stuck = lib.Entries[lib.Entries.Count - 1];
+        Check("saved while running", File.Exists(lib.ExeOf(stuck)) && !launcher.HasExited, "");
+        launcher.Kill(); launcher.WaitForExit();
+        foreach (Process q in Process.GetProcessesByName("cmd")) if (q.MainWindowTitle.Contains("asks")) q.Kill();
+        launcher = Process.Start(lib.ExeOf(stuck));
+        launcher.WaitForExit(3000);
+        List<Problem> why = Doctor.Check(lib, stuck, null);
+        Check("knows it is stuck", why.Count == 1 && why[0].About.Contains("will be closed"), why.Count.ToString());
+        Entry cured = stuck.Copy();
+        why[0].Fix(cured);
+        Check("closed", launcher.WaitForExit(5000) && cured.Window == ScriptWindow.Show, "");
+        lib.Save(cured, stuck, red);
+        lib.Delete(cured);
+
         string browser = Web.Browser();
         Console.WriteLine("      browser: " + browser);
         if (browser != null)
