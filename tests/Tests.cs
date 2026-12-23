@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using AppShortcuts;
 
@@ -48,6 +50,7 @@ static class Tests
         return 0;
     }
 
+    [STAThread]
     static int Main(string[] argv)
     {
         if (argv.Length == 3) return Unelevated(argv[1], argv[2]);
@@ -103,13 +106,125 @@ static class Tests
         Eq("no notes", "", Updater.NotesSince(changes, new Version("1.10.0")));
         Check("this version has notes", Updater.NotesSince(File.ReadAllText("CHANGES.txt"), new Version("1.1.0")).Length > 0, "");
 
+        Input(lib, dir);
+
         string branch = Environment.GetEnvironmentVariable("GITHUB_REF_NAME");
         if (Win && branch != null) Update(branch);
+        if (Win) Touches(lib);
         if (Win) WindowsOnly(lib, dir, scripts, bat, ps1, red, cased);
         lib.Delete(lib.Entries[0]);
         Check("delete cleans up", Directory.GetFileSystemEntries(lib.AppsDir).Length == 0 && lib.Entries.Count == 0, "");
         Console.WriteLine(failed == 0 ? "ALL PASSED" : failed + " FAILED");
         return failed == 0 ? 0 : 1;
+    }
+
+    static void Go(PageView v, params Nav[] keys) { foreach (Nav n in keys) v.Press(n); }
+    static void To(PageView v, string title)
+    {
+        v.Top.Selected = 0;
+        for (int i = 0; i < 100 && v.Top.Current.Title != title; i++) v.Press(Nav.Down);
+        Eq("can get to " + title, title, v.Top.Current.Title);
+    }
+
+    // Everything a person does with a controller, touch or keyboard, on the real window.
+    static void Input(Library lib, string dir)
+    {
+        Pad pad = new Pad();
+        Eq("press that opened the window is ignored", Nav.None, pad.Feed(0x1000, 0, 0, 0));
+        pad.Feed(0, 0, 0, 10);
+        Eq("A", Nav.Select, pad.Feed(0x1000, 0, 0, 20));
+        Eq("holding A does not repeat", Nav.None, pad.Feed(0x1000, 0, 0, 5000));
+        Eq("stick down", Nav.Down, pad.Feed(0, 3000, -30000, 5010));
+        Eq("not yet", Nav.None, pad.Feed(0, 3000, -30000, 5300));
+        Eq("repeats", Nav.Down, pad.Feed(0, 3000, -30000, 5420));
+        Eq("faster", Nav.Down, pad.Feed(0, 3000, -30000, 5520));
+        Eq("stick drift", Nav.None, pad.Feed(0, 7000, 7000, 5530));
+        Eq("D-pad", Nav.Left, pad.Feed(4, 0, 0, 5540));
+
+        Directory.CreateDirectory(Path.Combine(Path.Combine(dir, "pick"), "Zeta"));
+        string pick = Path.Combine(dir, "pick");
+        File.WriteAllText(Path.Combine(pick, "b.PS1"), ""); File.WriteAllText(Path.Combine(pick, "a.bat"), ""); File.WriteAllText(Path.Combine(pick, "c.dat"), "");
+        Func<List<string>, string> names = delegate(List<string> l) { return string.Join(",", l.ConvertAll<string>(Path.GetFileName).ToArray()); };
+        Eq("files", "Zeta,a.bat,b.PS1", names(MainForm.Listing(pick, new[] { ".bat", ".ps1" }, false)));
+        Eq("all files", "Zeta,a.bat,b.PS1,c.dat", names(MainForm.Listing(pick, new[] { ".bat" }, true)));
+        Eq("folders", "Zeta", names(MainForm.Listing(pick, null, false)));
+
+        MainForm f = new MainForm(lib, false);
+        PageView v = f.View;
+        v.Dock = System.Windows.Forms.DockStyle.None;
+        v.Size = new Size(1280, 800);
+        v.CreateControl();
+        v.Relayout();
+        Page home = v.Top;
+        int had = lib.Entries.Count;
+        Go(v, Nav.Y);
+        Eq("Y: new shortcut", "What should it open?", v.Top.Title);
+        To(v, "Type a path or link");
+        Go(v, Nav.Select);
+        KeyboardPage k = (KeyboardPage)v.Top;
+        foreach (string key in new[] { "s", "t", "#+=", ";" }) Tap(v, key == "s" ? "S" : key);
+        using (Bitmap b = new Bitmap(v.Width, v.Height))
+        {
+            v.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height));
+            Rectangle key = k.Items[25].Box;
+            Check("keys are drawn", b.GetPixel(key.Left + 12, v.Content.Top + key.Top + 12).ToArgb() != b.GetPixel(4, v.Content.Top + 20).ToArgb(), "");
+        }
+        Eq("tapped", "St;", k.Value);
+        Go(v, Nav.X, Nav.X, Nav.X);
+        Eq("X deletes", "", k.Value);
+        Tap(v, "abc");
+        k.Insert("steam://x");
+        Go(v, Nav.PageUp); Tap(v, "n"); Go(v, Nav.Start);
+        Eq("edit page", "New shortcut", v.Top.Title);
+        To(v, "Opens");
+        Eq("typed with caret", "steam://nx", v.Top.Current.Detail);
+        To(v, "Name"); Go(v, Nav.Select);
+        foreach (char c in "Pad test") v.Top.Typed(c);
+        Go(v, Nav.Select);
+        Eq("real keyboard: Enter is done", "Pad test", v.Top.Current.Detail);
+        To(v, "Run as"); Go(v, Nav.Select, Nav.Down, Nav.Select);
+        Eq("choice", "Administrator, no prompt", v.Top.Current.Detail);
+        Go(v, Nav.Start);
+        Eq("refused", "Not saved yet", v.Top.Title);
+        Go(v, Nav.Back);
+        Eq("back to the edits", "New shortcut", v.Top.Title);
+        To(v, "Run as"); Go(v, Nav.Select, Nav.Up, Nav.Select, Nav.Start);
+        Eq("saved", "Saved", v.Top.Title);
+        Go(v, Nav.Back);
+        Check("home, on the new one", v.Top == home && home.Current.Title == "Pad test" && lib.Entries.Count == had + 1, home.Current.Title);
+        Go(v, Nav.Select); To(v, "Edit"); Go(v, Nav.Select);
+        To(v, "Script window"); Go(v, Nav.Select, Nav.Down, Nav.Select, Nav.Back);
+        Eq("asks before losing changes", "Leave without saving?", v.Top.Title);
+        Go(v, Nav.Select);
+        Eq("cancel is first", "Edit shortcut", v.Top.Title);
+        Go(v, Nav.Back, Nav.Down, Nav.Select);
+        Check("left", v.Top == home, v.Top.Title);
+        Go(v, Nav.Select); To(v, "Delete"); Go(v, Nav.Select, Nav.Down, Nav.Select);
+        Check("deleted", v.Top == home && lib.Entries.Count == had, v.Top.Title);
+
+        // Every item can be reached with directions alone.
+        Page grid = new Page();
+        for (int i = 0; i < 23; i++) { Item t = grid.Add("" + i, "", null); t.Cells = i == 0 || i == 12 ? 0 : 1; }
+        foreach (Page p in new[] { grid, new KeyboardPage("", "", null) })
+        {
+            p.Arrange(1000, 1);
+            List<int> seen = new List<int>(new[] { 0 });
+            for (int i = 0; i < seen.Count; i++)
+                foreach (Nav n in new[] { Nav.Up, Nav.Down, Nav.Left, Nav.Right })
+                {
+                    p.Selected = seen[i];
+                    int to = p.Next(n);
+                    if (!seen.Contains(to)) seen.Add(to);
+                }
+            Eq("all reachable", p.Items.Count, seen.Count);
+        }
+        f.Dispose();
+    }
+
+    static void Tap(PageView v, string title)
+    {
+        v.Top.Selected = v.Top.Items.FindIndex(delegate(Item i) { return i.Title == title; });
+        v.Press(Nav.Select);
     }
 
     // Updates the copy that Install.cmd put in place, while it is running. Needs the branch to be on GitHub.
@@ -143,6 +258,59 @@ static class Tests
         try { Updater.Install(branch, exe, delegate { }); } catch (Exception) { threw = true; }
         Environment.SetEnvironmentVariable("WINDIR", windir);
         Check("failed build puts the editor back", threw && File.GetLastWriteTimeUtc(exe) == before && !File.Exists(exe + ".old"), "");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Touch
+    {
+        public int Type, Id, Frame, Flags; public IntPtr Device, Window;
+        public int X, Y, HX, HY, RawX, RawY, RawHX, RawHY, Time, History, Data, KeyStates; public long Counter; public int Change;
+        public int TouchFlags, Mask, L, T, R, B, RL, RT, RR, RB, Orientation, Pressure;
+    }
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool InitializeTouchInjection(int max, int mode);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool InjectTouchInput(int count, ref Touch t);
+
+    static void Pump(int ms)
+    {
+        for (int i = 0; i < ms / 10; i++) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(10); }
+    }
+    static void Finger(PageView v, int x, int y, int flags)
+    {
+        Point p = v.PointToScreen(new Point(x, y));
+        Touch t = new Touch();
+        t.Type = 2; t.Flags = flags; t.X = p.X; t.Y = p.Y; t.Mask = 7; t.Orientation = 90; t.Pressure = 32000;
+        t.L = p.X - 2; t.R = p.X + 2; t.T = p.Y - 2; t.B = p.Y + 2;
+        if (!InjectTouchInput(1, ref t)) Check("finger", false, "error " + Marshal.GetLastWin32Error());
+        Pump(20);
+    }
+
+    // Real touches through Windows, on the real window.
+    static void Touches(Library lib)
+    {
+        Eq("no controller, no input", Nav.None, new Pad().Poll(0));
+        MainForm f = new MainForm(lib, false);
+        f.Show(); f.Activate(); Pump(500);
+        PageView v = f.View;
+        Check("full screen", f.Bounds.Contains(System.Windows.Forms.Screen.PrimaryScreen.Bounds), f.Bounds.ToString());
+        if (!InitializeTouchInjection(1, 3)) { Check("touch injection", false, "error " + Marshal.GetLastWin32Error()); return; }
+        const int Down = 0x10006, Move = 0x20006, Up = 0x40000;
+        Rectangle r = v.Top.Items.Find(delegate(Item i) { return i.Title == "New shortcut"; }).Box;
+        int x = r.Left + r.Width / 2, y = r.Top + r.Height / 2 + v.Content.Top;
+        Finger(v, x, y, Down); Finger(v, x + 2, y + 1, Move); Finger(v, x + 2, y + 1, Up); Pump(300);
+        Eq("tap opens", "What should it open?", v.Top.Title);
+        Page p = v.Top;
+        x = v.Width / 2; y = v.Content.Bottom - 40;
+        Finger(v, x, y, Down);
+        for (int i = 1; i <= 10; i++) Finger(v, x, y - i * 15, Move);
+        Finger(v, x, y - 150, Up); Pump(600);
+        Check("swipe scrolls and opens nothing", v.Top == p && p.Scroll > 60, v.Top.Title + " " + p.Scroll + " of " + p.Height + " in " + v.Content);
+        Finger(v, 50, 36, Down);
+        Pump(1500); // a long press must not turn into a right click
+        Finger(v, 50, 36, Up); Pump(300);
+        Eq("tap goes back", "App Shortcuts", v.Top.Title);
+        f.Close(); f.Dispose();
     }
 
     static void WindowsOnly(Library lib, string dir, string scripts, string bat, string ps1, Bitmap red, Entry normal)
