@@ -37,7 +37,15 @@ jobs:
           v=$(tr -d '\r\n' < VERSION)
           [[ $v =~ ^[0-9]+(\.[0-9]+)+$ ]] || { echo "Bad VERSION: $v"; exit 1; }
           found=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
-          if grep -qxF "v$v" <<< "$found"; then echo "v$v is already released"; exit 0; fi
+          # Calm Tasks reads this from the newest release to know which build is out (1.6.0 is build 160).
+          printf '{"build": %d, "version": "%s"}\n' "$((10#${v//./}))" "$v" > version.json
+          cat version.json
+          if grep -qxF "v$v" <<< "$found"; then
+            echo "v$v is already released"
+            has=$(gh release view "v$v" --json assets --jq '.assets[].name')
+            grep -qxF version.json <<< "$has" || gh release upload "v$v" version.json
+            exit 0
+          fi
           git archive --format=zip --prefix=AppShortcuts/ -o AppShortcuts.zip HEAD
           {
             echo "**What's new**"
@@ -48,4 +56,4 @@ jobs:
             echo
             echo "Already installed? Open App Shortcuts Editor and update from there."
           } > notes.md
-          gh release create "v$v" AppShortcuts.zip --target "$GITHUB_SHA" --title "App Shortcuts $v" --notes-file notes.md
+          gh release create "v$v" AppShortcuts.zip version.json --target "$GITHUB_SHA" --title "App Shortcuts $v" --notes-file notes.md
