@@ -324,23 +324,23 @@ namespace AppShortcuts
         public string LogOf(Entry e) { return Path.Combine(Path.Combine(Root, "Logs"), e.FileName); }
 
         /// <summary>
-        /// Launchers made by an older version can't tell how a script went, so make them again. The admin tasks stay as they are.
+        /// Launchers made by an older version can't tell how a script went or keep a website full screen, so make them again. The admin tasks stay as they are.
         /// </summary>
         public void Refresh()
         {
             if (Directory.Exists(Old))
                 foreach (string f in Directory.GetFiles(Old)) try { File.Delete(f); } catch (Exception) { } // still running
             string mark = Path.Combine(Root, "launchers.txt");
-            if (File.Exists(mark) && File.ReadAllText(mark) == "2") return;
+            if (File.Exists(mark) && File.ReadAllText(mark) == "3") return;
             foreach (Entry e in Entries.ToArray())
             {
-                if (e.Mode == RunMode.AdminSilent || !Command.IsScript(e.Target) || !File.Exists(ExeOf(e)) || !File.Exists(IconOf(e))) continue;
+                if (e.Mode == RunMode.AdminSilent || (!Command.IsScript(e.Target) && Web.AddressOf(e) == null) || !File.Exists(ExeOf(e)) || !File.Exists(IconOf(e))) continue;
                 string tmp = Path.Combine(Path.GetTempPath(), "AppShortcuts-" + Guid.NewGuid().ToString("N") + ".exe");
                 try { Compile(e, Command.Resolve(e), IconOf(e), tmp); Remove(ExeOf(e)); File.Copy(tmp, ExeOf(e), true); }
                 catch (Exception) { } // it keeps working as it did
                 finally { try { File.Delete(tmp); } catch (Exception) { } }
             }
-            File.WriteAllText(mark, "2");
+            File.WriteAllText(mark, "3");
         }
 
         /// <summary>Makes the websites open in this browser. True if any did not yet: then call Arranged.</summary>
@@ -467,6 +467,7 @@ namespace AppShortcuts
                 .Replace("@@LOG@@", Literal(c.Script && e.Mode != RunMode.AdminSilent ? LogOf(e) : ""))
                 .Replace("@@CAPTURE@@", Literal(e.Mode == RunMode.Normal ? c.Capture : ""))
                 .Replace("@@HIDDEN@@", c.Hidden ? "true" : "false")
+                .Replace("@@SITE@@", e.Mode == RunMode.Normal && Web.AddressOf(e) != null ? "true" : "false")
                 .Replace("@@ELEVATE@@", e.Mode == RunMode.AdminPrompt ? "true" : "false");
             CompilerParameters p = new CompilerParameters(new[] { "System.dll", "System.Windows.Forms.dll" }, exe);
             p.GenerateExecutable = true;

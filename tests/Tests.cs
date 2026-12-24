@@ -746,9 +746,12 @@ static class Tests
                         Rect at;
                         GetWindowRect(h, out at);
                         seen += at.L + "," + at.T + " to " + at.R + "," + at.B + (before.Contains(h) ? " (was open)  " : "  ");
-                        if (!before.Contains(h) && at.L <= 0 && at.T <= 0 && at.R >= screen.Width && at.B >= screen.Height) full = true;
+                        if (!before.Contains(h) && i > 0 && at.L <= 0 && at.T <= 0 && at.R >= screen.Width && at.B >= screen.Height) full = true;
                     }
                 }
+                // and it must stay that way, not be switched back
+                Thread.Sleep(4000);
+                full = full && WindowsOf(process).Exists(delegate(IntPtr h) { Rect at; GetWindowRect(h, out at); return !before.Contains(h) && at.L <= 0 && at.T <= 0 && at.R >= screen.Width && at.B >= screen.Height; });
                 Console.WriteLine("      " + title + ": " + seen);
                 Check("website is full screen in " + title + (open ? ", already open" : ""), full, seen);
                 foreach (Process q in Process.GetProcessesByName(process)) try { q.Kill(); } catch (Exception) { }

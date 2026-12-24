@@ -2,6 +2,7 @@ Shown in the editor when an update is offered. Newest first; keep each line shor
 
 1.6.1
 - Websites open in your default browser, such as Chrome, with your sign-ins. The ones you already made switch too
+- Websites open full screen even if the browser is open already
 - Pick another browser for them: More > Website browser
 
 1.6.0
