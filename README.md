@@ -34,7 +34,8 @@ buttons do; you can also tap it.
   window, was blocked, and more. It says what it will change before it does. **More > Check all shortcuts** looks at all of them.
 - **Last run** shows whether a script finished or failed. For hidden scripts it also shows what the script said, except for
   "Administrator" ones. A tile with **!** needs a look.
-- **New shortcut > Website** opens a site full screen without browser bars, with the sign-ins you already have in Edge.
+- **New shortcut > Website** opens a site full screen without browser bars, with the sign-ins you already have.
+  It uses your default browser if that is Edge, Chrome, Brave or Vivaldi; **More > Website browser** changes it.
 - **More > Theme** has eight sets of colors, including light, true black and high contrast.
 - **Pin**, **Move** and **Group** keep the home page tidy.
 - **More > Back up** puts shortcuts, icons and scripts in one file; **Restore** adds them again, also on another device.

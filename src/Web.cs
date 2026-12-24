@@ -34,22 +34,50 @@ namespace AppShortcuts
             return h == "" ? "Website" : char.ToUpperInvariant(h[0]) + h.Substring(1);
         }
 
-        /// <summary>Edge, or else Chrome. Null if there is neither.</summary>
-        public static string Browser()
+        // Browsers that can show a site full screen without their own buttons. Firefox can't.
+        static readonly string[] Files = { "msedge.exe", "chrome.exe", "brave.exe", "vivaldi.exe" }, Titles = { "Edge", "Chrome", "Brave", "Vivaldi" };
+
+        public static string TitleOf(string browser)
         {
-            foreach (string exe in new[] { "msedge.exe", "chrome.exe" })
-                foreach (RegistryKey root in new[] { Registry.LocalMachine, Registry.CurrentUser })
+            int n = browser == null ? -1 : Array.FindIndex(Files, delegate(string f) { return AppShortcuts.Names.Same(f, Path.GetFileName(browser)); });
+            return n < 0 ? "" : Titles[n];
+        }
+
+        /// <summary>The browsers on this device that websites can open in.</summary>
+        public static List<string> Browsers()
+        {
+            List<string> l = new List<string>();
+            string usual = Native.DefaultBrowser();
+            foreach (string exe in Files)
+            {
+                string found = usual != null && AppShortcuts.Names.Same(Path.GetFileName(usual), exe) && File.Exists(usual) ? usual : null;
+                foreach (RegistryKey root in new[] { Registry.CurrentUser, Registry.LocalMachine })
                     try
                     {
                         using (RegistryKey k = root.OpenSubKey("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exe))
                         {
                             string s = k == null ? null : k.GetValue("") as string;
-                            if (s != null && File.Exists(s.Trim('"'))) return s.Trim('"');
+                            if (found == null && s != null && File.Exists(s.Trim('"'))) found = s.Trim('"');
                         }
                     }
                     catch (Exception) { }
-            return null;
+                if (found != null) l.Add(found);
+            }
+            return l;
         }
+
+        /// <summary>The one to use: the chosen one ("" for the default browser), or else the first that works. Null if there is none.</summary>
+        public static string Pick(List<string> browsers, string chosen, string usual)
+        {
+            foreach (string want in new[] { chosen, TitleOf(usual) })
+                foreach (string b in browsers) if (!string.IsNullOrEmpty(want) && AppShortcuts.Names.Same(TitleOf(b), want)) return b;
+            return browsers.Count > 0 ? browsers[0] : null;
+        }
+
+        static string Setting(Library lib) { return Path.Combine(lib.Root, "browser.txt"); }
+        public static string Chosen(Library lib) { try { return File.ReadAllText(Setting(lib)).Trim(); } catch (IOException) { return ""; } }
+        public static void Choose(Library lib, string title) { File.WriteAllText(Setting(lib), title); }
+        public static string Browser(Library lib) { return Pick(Browsers(), Chosen(lib), Native.DefaultBrowser()); }
 
         public static Entry Shortcut(string name, string address, string browser)
         {

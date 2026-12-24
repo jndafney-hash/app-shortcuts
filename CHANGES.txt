@@ -1,5 +1,9 @@
 Shown in the editor when an update is offered. Newest first; keep each line short.
 
+1.6.1
+- Websites open in your default browser, such as Chrome, with your sign-ins. The ones you already made switch too
+- Pick another browser for them: More > Website browser
+
 1.6.0
 - Eight themes, light and high contrast included: More > Theme
 

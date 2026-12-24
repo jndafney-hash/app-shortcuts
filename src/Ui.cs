@@ -144,7 +144,8 @@ namespace AppShortcuts
             Shown += delegate
             {
                 View.Focus();
-                InBackground(delegate { Updater.CleanUp(lib.EditorExe); lib.Refresh(); }, delegate { });
+                bool moved = false;
+                InBackground(delegate { Updater.CleanUp(lib.EditorExe); lib.Refresh(); moved = lib.UseBrowser(Web.Browser(lib)); }, delegate { if (moved) lib.Arranged(); });
                 CheckForUpdate(false);
             };
             Activated += delegate
@@ -260,7 +261,7 @@ namespace AppShortcuts
             p.Title = e.Name;
             string path = RealPath(e.Target);
             string site = Web.AddressOf(e);
-            p.Text = "Opens: " + (site != null ? "Website\n" + site : Finder.Describe(e.Target, path)) + "\nRuns as: " + Modes[(int)e.Mode];
+            p.Text = "Opens: " + (site != null ? "Website, in " + (Web.TitleOf(e.Target) == "" ? Path.GetFileName(e.Target) : Web.TitleOf(e.Target)) + "\n" + site : Finder.Describe(e.Target, path)) + "\nRuns as: " + Modes[(int)e.Mode];
             p.Add("Open", "Try it, just as a launcher would", delegate { Try(e); });
             p.Add("Edit", "Name, icon, what it opens, administrator", delegate { View.PopTo(home); Edit(e, e); });
             p.Add("Fix it", "Doesn't open, or not the way it should? This finds out why", delegate { Fix(e); });
@@ -501,6 +502,7 @@ namespace AppShortcuts
             p.Title = "More";
             Item theme = p.Add("Theme", "", ChooseTheme);
             p.Shown = delegate { theme.Detail = Look.Theme.Name; };
+            BrowserItem(p);
             p.Add("Check all shortcuts", "Finds the ones that can't work and why", CheckAll);
             p.Add("Back up", "All shortcuts, icons and scripts in one file", BackUp);
             p.Add("Restore", "From a file made with Back up", RestoreBackup);
@@ -609,7 +611,39 @@ namespace AppShortcuts
                 string name = Web.Names[n], address = Web.Addresses[n];
                 p.Add(name, address, delegate { MakeSite(name, address); });
             }
+            BrowserItem(p);
             View.Push(p);
+        }
+
+        void BrowserItem(Page p)
+        {
+            Item i = p.Add("Website browser", "", ChooseBrowser);
+            Action was = p.Shown;
+            p.Shown = delegate
+            {
+                if (was != null) was();
+                string t = Web.TitleOf(Web.Browser(lib));
+                i.Detail = t == "" ? "None that can show a website full screen" : Web.Chosen(lib) == "" ? t + ", follows your default browser" : t;
+            };
+        }
+
+        void ChooseBrowser()
+        {
+            List<string> names = new List<string>(new[] { "My default browser" }), details = new List<string>(), all = Web.Browsers();
+            string usual = Web.TitleOf(Native.DefaultBrowser()), now = Web.Chosen(lib);
+            details.Add(usual != "" ? "Now " + usual + ". Changes along with Windows" : "It can't show a website full screen, so " + (all.Count > 0 ? Web.TitleOf(Web.Pick(all, "", null)) + " is used" : "websites open in it as usual"));
+            foreach (string b in all) { names.Add(Web.TitleOf(b)); details.Add("Uses the sign-ins you have there"); }
+            Choose("Open websites in", names.ToArray(), details.ToArray(), Math.Max(0, now == "" ? 0 : names.FindIndex(delegate(string s) { return Names.Same(s, now); })), delegate(int n)
+            {
+                bool moved = false;
+                try
+                {
+                    Web.Choose(lib, n == 0 ? "" : names[n]);
+                    Wait("Changing your websites\u2026", "", delegate { moved = lib.UseBrowser(Web.Browser(lib)); });
+                    if (moved) lib.Arranged();
+                }
+                catch (Exception x) { Tell("Could not change it", x.Message); }
+            });
         }
 
         void MakeSite(string name, string address)
@@ -618,7 +652,7 @@ namespace AppShortcuts
             Background("Getting its icon\u2026", address, delegate { icon = Web.Icon(address, name); }, delegate
             {
                 View.PopTo(home);
-                Edit(Web.Shortcut(name, address, Web.Browser()), null, icon ?? Web.Letter(name));
+                Edit(Web.Shortcut(name, address, Web.Browser(lib)), null, icon ?? Web.Letter(name));
             });
         }
 

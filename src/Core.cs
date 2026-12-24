@@ -343,6 +343,23 @@ namespace AppShortcuts
             File.WriteAllText(mark, "2");
         }
 
+        /// <summary>Makes the websites open in this browser. True if any did not yet: then call Arranged.</summary>
+        public bool UseBrowser(string browser)
+        {
+            bool changed = false;
+            foreach (Entry e in Entries.ToArray())
+            {
+                if (browser == null || e.Mode != RunMode.Normal || Web.AddressOf(e) == null || Names.Same(e.Target, browser) || !File.Exists(IconOf(e))) continue;
+                Entry n = e.Copy();
+                n.Target = browser;
+                string tmp = Path.Combine(Path.GetTempPath(), "AppShortcuts-" + Guid.NewGuid().ToString("N") + ".exe");
+                try { Compile(n, Command.Resolve(n), IconOf(e), tmp); Remove(ExeOf(e)); File.Copy(tmp, ExeOf(e), true); e.Target = browser; changed = true; }
+                catch (Exception) { } // it keeps opening in the browser it had
+                finally { try { File.Delete(tmp); } catch (Exception) { } }
+            }
+            return changed;
+        }
+
         /// <summary>Call after changing the order, the groups or the pins.</summary>
         public void Arranged() { Store(); }
 

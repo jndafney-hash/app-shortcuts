@@ -67,6 +67,7 @@ namespace AppShortcuts
                         // The user folder may have another name on this device.
                         e.Target = Moved(e.Target, profile);
                         e.WorkDir = Moved(e.WorkDir, profile);
+                        if (Web.AddressOf(e) != null) e.Target = Web.Browser(lib) ?? e.Target;
                         string t = Expand(e.Target);
                         if (!Command.IsUri(t) && Path.IsPathRooted(t) && !File.Exists(t))
                             foreach (ZipArchiveEntry s in z.Entries)

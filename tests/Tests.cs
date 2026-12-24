@@ -367,6 +367,20 @@ static class Tests
             "<link rel=\"shortcut icon\" href='s.ico'><link rel=apple-touch-icon href=//b.com/t.png><link rel=icon sizes=192x192 href=\"/big.png\"><link rel=icon href=v.svg><link rel=stylesheet href=a.css>", "https://a.com/x/").ToArray()));
         Entry site = Web.Shortcut("S", "https://a.com/", "C:\\msedge.exe");
         Eq("site remembered", "https://a.com/", Web.AddressOf(site));
+        string edge = Path.Combine(dir, "msedge.exe"), chrome = Path.Combine(dir, "chrome.exe");
+        List<string> both = new List<string>(new[] { edge, chrome });
+        Eq("default browser", chrome, Web.Pick(both, "", "C:\\x\\Chrome.exe".Replace('\\', Path.DirectorySeparatorChar)));
+        Eq("chosen browser first", edge, Web.Pick(both, "Edge", chrome));
+        Eq("chosen browser is gone", chrome, Web.Pick(both, "Brave", chrome));
+        Eq("Firefox can't", edge, Web.Pick(both, "", Path.Combine(dir, "firefox.exe")));
+        Eq("no browser", null, Web.Pick(new List<string>(), "", null));
+        File.WriteAllText(edge, ""); File.WriteAllText(chrome, "");
+        Entry web = Web.Shortcut("Web", "https://a.com/", edge);
+        lib.Save(web, null, Web.Letter("Web"));
+        Check("website moves to the browser", lib.UseBrowser(chrome) && web.Target == chrome && File.Exists(lib.ExeOf(web)) && !lib.UseBrowser(chrome), web.Target);
+        lib.Arranged();
+        Eq("and stays there", chrome, new Library(lib.Root, lib.StartMenu).Entries.Find(delegate(Entry e) { return e.Name == "Web"; }).Target);
+        lib.Delete(web);
 
         string bats = Path.Combine(dir, "doctor");
         Directory.CreateDirectory(bats);
@@ -700,30 +714,47 @@ static class Tests
         lib.Save(cured, stuck, red);
         lib.Delete(cured);
 
-        string browser = Web.Browser();
-        Console.WriteLine("      browser: " + browser);
-        if (browser != null)
+        Console.WriteLine("      default browser: " + Native.DefaultBrowser() + ", websites use " + Web.Browser(lib));
+        Bitmap siteIcon = Web.Icon("https://github.com/", "GitHub");
+        foreach (string browser in Web.Browsers())
         {
-            Entry s = Web.Shortcut("Site", "https://github.com/", browser);
-            using (Bitmap i = Web.Icon("https://github.com/", "GitHub")) { Console.WriteLine("      site icon corner " + i.GetPixel(3, 128)); lib.Save(s, null, i); }
-            using (Process.Start(lib.ExeOf(s))) { }
-            bool full = false;
-            for (int i = 0; i < 60 && !full; i++)
+            string title = Web.TitleOf(browser), process = Path.GetFileNameWithoutExtension(browser);
+            // Once with the browser closed and once with it open already, as it often is
+            foreach (bool open in new[] { false, true })
             {
-                Thread.Sleep(500);
-                foreach (Process q in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(browser)))
-                    if (q.MainWindowHandle != IntPtr.Zero)
+                List<IntPtr> before = new List<IntPtr>();
+                if (open)
+                {
+                    using (Process.Start(browser, "--no-first-run --new-window about:blank")) { }
+                    for (int i = 0; i < 40 && before.Count == 0; i++) { Thread.Sleep(250); before = WindowsOf(process); }
+                    Check(title + " is open", before.Count > 0, "");
+                    Thread.Sleep(1000);
+                    before = WindowsOf(process);
+                }
+                Entry s = Web.Shortcut("Site", "https://github.com/", browser);
+                lib.Save(s, null, siteIcon);
+                using (Process.Start(lib.ExeOf(s))) { }
+                bool full = false;
+                Rectangle screen = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+                string seen = "";
+                for (int i = 0; i < 60 && !full; i++)
+                {
+                    Thread.Sleep(250);
+                    seen = "";
+                    foreach (IntPtr h in WindowsOf(process))
                     {
                         Rect at;
-                        GetWindowRect(q.MainWindowHandle, out at);
-                        Rectangle screen = System.Windows.Forms.Screen.PrimaryScreen.Bounds;
-                        if (i % 10 == 9 || i < 2) Console.WriteLine("      browser window \"" + q.MainWindowTitle + "\" " + at.L + "," + at.T + " to " + at.R + "," + at.B + " on " + screen);
-                        full = at.L <= 0 && at.T <= 0 && at.R >= screen.Width && at.B >= screen.Height;
+                        GetWindowRect(h, out at);
+                        seen += at.L + "," + at.T + " to " + at.R + "," + at.B + (before.Contains(h) ? " (was open)  " : "  ");
+                        if (!before.Contains(h) && at.L <= 0 && at.T <= 0 && at.R >= screen.Width && at.B >= screen.Height) full = true;
                     }
+                }
+                Console.WriteLine("      " + title + ": " + seen);
+                Check("website is full screen in " + title + (open ? ", already open" : ""), full, seen);
+                foreach (Process q in Process.GetProcessesByName(process)) try { q.Kill(); } catch (Exception) { }
+                Thread.Sleep(1000);
+                lib.Delete(s);
             }
-            Check("website is full screen", full, "");
-            foreach (Process q in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(browser))) try { q.Kill(); } catch (Exception) { }
-            lib.Delete(s);
         }
 
         foreach (ScriptWindow w in new[] { ScriptWindow.Show, ScriptWindow.Hide })
@@ -754,6 +785,28 @@ static class Tests
     struct Rect { public int L, T, R, B; }
     [DllImport("user32.dll")]
     static extern bool GetWindowRect(IntPtr h, out Rect r);
+
+    delegate bool EachWindow(IntPtr h, IntPtr x);
+    [DllImport("user32.dll")]
+    static extern bool EnumWindows(EachWindow f, IntPtr x);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")]
+    static extern int GetWindowThreadProcessId(IntPtr h, out int process);
+
+    static List<IntPtr> WindowsOf(string process)
+    {
+        List<int> ids = new List<Process>(Process.GetProcessesByName(process)).ConvertAll<int>(delegate(Process p) { return p.Id; });
+        List<IntPtr> l = new List<IntPtr>();
+        EnumWindows(delegate(IntPtr h, IntPtr x)
+        {
+            int id;
+            GetWindowThreadProcessId(h, out id);
+            if (ids.Contains(id) && IsWindowVisible(h)) l.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        return l;
+    }
 
     static bool TaskExists(string name)
     {

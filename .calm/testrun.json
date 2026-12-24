@@ -1,6 +1,39 @@
 {
-  "rev": 2,
+  "rev": 3,
   "cases": [
+    {
+      "build": 161,
+      "added": "2026-12-24",
+      "area": "Websites",
+      "idea": "1798110966514410",
+      "id": "c-161-default-browser",
+      "priority": 1,
+      "title": "Websites open in Chrome, your default browser",
+      "why": "Your sign-ins, history and passwords are in Chrome, not Edge.",
+      "steps": [
+        "Update and open App Shortcuts once",
+        "Open a website shortcut you made before",
+        "Make a new one with New shortcut, then Website, and open it"
+      ],
+      "expect": "Both open full screen in Chrome, and you are signed in where you already were in Chrome."
+    },
+    {
+      "build": 161,
+      "added": "2026-12-24",
+      "area": "Websites",
+      "idea": "1798110966514410",
+      "id": "c-161-pick-browser",
+      "priority": 2,
+      "title": "Pick another browser for websites",
+      "why": "You may want websites in a different browser than the rest.",
+      "steps": [
+        "Press Menu for More",
+        "Choose Website browser, then Edge",
+        "Open a website shortcut",
+        "Set it back to My default browser"
+      ],
+      "expect": "The website opens in Edge, and in Chrome again after you set it back."
+    },
     {
       "id": "c-160-themes",
       "build": 160,

@@ -81,6 +81,15 @@ namespace AppShortcuts
         [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
         static extern int AssocQueryString(int flags, int what, string extension, string extra, StringBuilder result, ref int length);
 
+        /// <summary>The program that opens web links, or null.</summary>
+        public static string DefaultBrowser()
+        {
+            if (!Windows) return null;
+            StringBuilder s = new StringBuilder(1024);
+            int n = s.Capacity;
+            return AssocQueryString(0x1000, 2, "https", "open", s, ref n) == 0 ? s.ToString() : null; // 0x1000: a protocol, 2: its program
+        }
+
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
         static extern int GetFileAttributes(string file);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
