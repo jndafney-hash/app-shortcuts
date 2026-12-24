@@ -1,5 +1,10 @@
 Shown in the editor when an update is offered. Newest first; keep each line short.
 
+1.7.0
+- Apps from GitHub: select one, then Update or Check for a new version. An arrow on the tile shows there is one
+- If the app is open, it can be closed for you so that the update works
+- Check for updates looks at your GitHub apps too and tells you the result
+
 1.6.1
 - Websites open in your default browser, such as Chrome, with your sign-ins. The ones you already made switch too
 - Websites open full screen even if the browser is open already

@@ -1,6 +1,51 @@
 {
-  "rev": 3,
+  "rev": 4,
   "cases": [
+    {
+      "build": 170,
+      "added": "2026-12-24",
+      "area": "GitHub apps",
+      "id": "c-170-update-app",
+      "priority": 1,
+      "title": "Update a GitHub app from its own page",
+      "why": "You can keep imported apps up to date without leaving App Shortcuts.",
+      "steps": [
+        "Select an app you downloaded with From GitHub, such as TrailerSaver",
+        "Choose Update, or Check for a new version if there is no Update",
+        "If there is a newer one, choose Update now"
+      ],
+      "expect": "It downloads and installs the new version and offers Open it now. If you have the newest, it says so. The shortcut keeps its name and icon."
+    },
+    {
+      "build": 170,
+      "added": "2026-12-24",
+      "area": "GitHub apps",
+      "id": "c-170-update-arrow",
+      "priority": 2,
+      "title": "An arrow shows which app has a newer version",
+      "why": "You see at a glance what can be updated.",
+      "steps": [
+        "Open App Shortcuts when one of your GitHub apps has a newer version",
+        "Look at its tile",
+        "Press X to check for updates"
+      ],
+      "expect": "The tile has an arrow, a card at the top names the app, and X also tells you when everything is up to date."
+    },
+    {
+      "build": 170,
+      "added": "2026-12-24",
+      "area": "GitHub apps",
+      "id": "c-170-update-open-app",
+      "priority": 2,
+      "title": "Update an app that is open",
+      "why": "Before, the update failed until you closed the app yourself.",
+      "steps": [
+        "Open a GitHub app that has an update, and leave it open",
+        "Go back to App Shortcuts and update it",
+        "Choose Close and update"
+      ],
+      "expect": "It asks first, closes the app, and installs the new version."
+    },
     {
       "build": 161,
       "added": "2026-12-24",

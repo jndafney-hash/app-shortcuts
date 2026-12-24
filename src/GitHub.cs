@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -18,6 +19,8 @@ namespace AppShortcuts
         public long Size;
         public DateTime Date;   // of the download, UTC
     }
+
+    class NotFound : UserError { public NotFound(string s) : base(s) { } }
 
     /// <summary>Lists and downloads the Windows apps in someone's public GitHub repositories. Needs no sign-in.</summary>
     public class GitHub
@@ -54,7 +57,7 @@ namespace AppShortcuts
             catch (WebException e)
             {
                 HttpWebResponse r = e.Response as HttpWebResponse;
-                if (r != null && r.StatusCode == HttpStatusCode.NotFound) throw new UserError("GitHub has no account with that name.");
+                if (r != null && r.StatusCode == HttpStatusCode.NotFound) throw new NotFound("GitHub has no account with that name.");
                 if (r != null && ((int)r.StatusCode == 403 || (int)r.StatusCode == 429)) throw new UserError("GitHub only answers so many questions an hour. Try again later.");
                 throw;
             }
@@ -96,17 +99,58 @@ namespace AppShortcuts
             if (!Directory.Exists(Root)) return newer;
             foreach (string mark in Directory.GetFiles(Root, "*.date"))
             {
-                string name = Path.GetFileNameWithoutExtension(mark);
-                string[] l = File.ReadAllLines(mark);
-                Dictionary<string, object> repo = new Dictionary<string, object>();
-                repo["name"] = name;
-                repo["full_name"] = l.Length > 1 && l[1] != "" ? l[1] : Account + "/" + name; // 1.4 didn't write it down
-                GitHubApp a;
-                try { a = Pick(repo, Get("repos/" + repo["full_name"] + "/releases?per_page=10")); }
-                catch (UserError) { continue; } // no longer there
+                GitHubApp a = Latest(mark); // no answer from GitHub is an error, not "nothing new"
                 if (a != null && Newer(a)) newer.Add(a);
             }
             return newer;
+        }
+
+        /// <summary>What GitHub has now for a downloaded app, or null if there is no Windows download any more.</summary>
+        public GitHubApp Latest(string mark)
+        {
+            string name = Path.GetFileNameWithoutExtension(mark);
+            string[] l = File.ReadAllLines(mark);
+            Dictionary<string, object> repo = new Dictionary<string, object>();
+            repo["name"] = name;
+            repo["full_name"] = l.Length > 1 && l[1] != "" ? l[1] : Account + "/" + name; // 1.4 didn't write it down
+            try { return Pick(repo, Get("repos/" + repo["full_name"] + "/releases?per_page=10")); }
+            catch (NotFound) { return null; }
+        }
+
+        /// <summary>The note about a downloaded app that this program is part of. Null if it didn't come from here.</summary>
+        public string MarkOf(string program)
+        {
+            string start = Root + Path.DirectorySeparatorChar;
+            if (!program.StartsWith(start, StringComparison.OrdinalIgnoreCase)) return null;
+            string mark = start + program.Substring(start.Length).Split('\\', '/')[0] + ".date";
+            return File.Exists(mark) ? mark : null;
+        }
+
+        /// <summary>An app's programs that are running now.</summary>
+        public List<Process> Running(GitHubApp a)
+        {
+            List<Process> l = new List<Process>();
+            if (!Directory.Exists(DirOf(a))) return l;
+            foreach (string f in Directory.GetFiles(DirOf(a), "*.exe", SearchOption.AllDirectories))
+                foreach (Process p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(f)))
+                    try { if (Names.Same(p.MainModule.FileName, f)) l.Add(p); } catch (Exception) { } // ended, or not ours to see
+            return l;
+        }
+
+        /// <summary>Asks an app to close, and ends it if it doesn't.</summary>
+        public void Close(GitHubApp a)
+        {
+            List<Process> l = Running(a);
+            foreach (Process p in l) try { p.CloseMainWindow(); } catch (Exception) { }
+            Stopwatch clock = Stopwatch.StartNew();
+            foreach (Process p in l)
+                try
+                {
+                    if (p.WaitForExit((int)Math.Max(0, 5000 - clock.ElapsedMilliseconds))) continue;
+                    p.Kill();
+                    p.WaitForExit(5000);
+                }
+                catch (Exception) { } // Install says so if it is still open
         }
 
         /// <summary>The best Windows download of the newest release that has one, or null.</summary>

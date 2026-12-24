@@ -109,6 +109,7 @@ namespace AppShortcuts
         readonly Page home = new Page();
         Item notice;            // about updates, on top of the home page
         Item appsNotice;        // the same for apps from GitHub
+        List<GitHubApp> newerApps = new List<GitHubApp>();
         bool checking, updating;
         DateTime checkedAt;     // when it last looked for updates
 
@@ -233,7 +234,17 @@ namespace AppShortcuts
             catch (Exception) { i.Picture = new Bitmap(1, 1); }
             Run r = Run.Of(lib, e, tasks);
             if ((r != null && r.Failed) || !File.Exists(lib.ExeOf(e)) || Gone(e)) i.Badge = "!";
+            else if (NewerFor(e) != null) i.Badge = "\u2191";
             else if (e.Pinned) i.Badge = "\u2605";
+        }
+
+        /// <summary>The newer version of an app from GitHub that this shortcut opens, if there is one.</summary>
+        GitHubApp NewerFor(Entry e)
+        {
+            if (newerApps.Count == 0) return null;
+            GitHub hub = new GitHub(lib.Root);
+            string mark = hub.MarkOf(e.Target);
+            return mark == null ? null : newerApps.Find(delegate(GitHubApp a) { return Names.Same(hub.DirOf(a) + ".date", mark); });
         }
 
         static bool Gone(Entry e)
@@ -263,6 +274,13 @@ namespace AppShortcuts
             string site = Web.AddressOf(e);
             p.Text = "Opens: " + (site != null ? "Website, in " + (Web.TitleOf(e.Target) == "" ? Path.GetFileName(e.Target) : Web.TitleOf(e.Target)) + "\n" + site : Finder.Describe(e.Target, path)) + "\nRuns as: " + Modes[(int)e.Mode];
             p.Add("Open", "Try it, just as a launcher would", delegate { Try(e); });
+            string mark = new GitHub(lib.Root).MarkOf(e.Target);
+            if (mark != null)
+            {
+                GitHubApp newer = NewerFor(e);
+                p.Add(newer != null ? "Update" : "Check for a new version", newer != null ? "New version from " + newer.Date.ToLocalTime().ToShortDateString() + ", " + Finder.Size(newer.Size) : "Looks on GitHub, where this app came from",
+                    delegate { UpdateApp(e, mark); }).Accent = newer != null;
+            }
             p.Add("Edit", "Name, icon, what it opens, administrator", delegate { View.PopTo(home); Edit(e, e); });
             p.Add("Fix it", "Doesn't open, or not the way it should? This finds out why", delegate { Fix(e); });
             if (Command.IsScript(e.Target))
@@ -963,7 +981,7 @@ namespace AppShortcuts
             {
                 List<GitHubApp> chosen = new List<GitHubApp>();
                 for (int n = 0; n < boxes.Count; n++) if (boxes[n].Check == true) chosen.Add(apps[n]);
-                if (chosen.Count == 0) Tell("Nothing is checked", "Check the box of each app you want first."); else Download(hub, chosen);
+                if (chosen.Count == 0) Tell("Nothing is checked", "Check the box of each app you want first."); else UpdateApps(hub, chosen);
             };
             if (apps.Count > 0)
             {
@@ -995,12 +1013,15 @@ namespace AppShortcuts
             {
                 if (n == apps.Count)
                 {
-                    if (failed.Count == 0) appsNotice = null;
+                    newerApps = newerApps.FindAll(delegate(GitHubApp x) { return hub.Newer(x); });
+                    Newer(hub);
                     View.PopTo(home);
                     if (done.Count > 0) SelectHome(done[done.Count - 1]);
                     Page p = new Page();
                     p.Title = failed.Count == 0 ? "Done" : done.Count == 0 ? "Nothing was downloaded" : "Some did not work";
                     p.Text = (done.Count == 0 ? "" : "Ready: " + string.Join(", ", done.ToArray()) + "\n" + ToWinhanced + "\n") + string.Join("\n", failed.ToArray());
+                    Entry only = done.Count == 1 ? lib.Entries.Find(delegate(Entry e) { return e.Name == done[0]; }) : null;
+                    if (only != null) p.Add("Open it now", "", delegate { Try(only); });
                     p.Add("OK", "", delegate { View.Pop(); });
                     View.Push(p);
                     return;
@@ -1021,6 +1042,40 @@ namespace AppShortcuts
                 });
             };
             next(0);
+        }
+
+        /// <summary>Updates one app from its own page.</summary>
+        void UpdateApp(Entry e, string mark)
+        {
+            GitHub hub = new GitHub(lib.Root);
+            GitHubApp known = NewerFor(e), latest = null;
+            if (known != null) { UpdateApps(hub, new List<GitHubApp>(new[] { known })); return; }
+            Background("Checking " + e.Name + "\u2026", "", delegate { latest = hub.Latest(mark); }, delegate(Exception error)
+            {
+                if (error != null) { Tell("Could not check", error.Message); return; }
+                if (latest == null) { Tell("Nothing to download", "Its GitHub page has no download for Windows any more. The one you have is kept."); return; }
+                List<GitHubApp> one = new List<GitHubApp>(new[] { latest });
+                Page p = new Page();
+                bool newer = hub.Newer(latest);
+                p.Title = newer ? "New version of " + e.Name : "You have the newest version";
+                p.Text = "On GitHub: " + latest.Date.ToLocalTime().ToString("g") + ", " + Finder.Size(latest.Size);
+                if (newer) p.Add("Update now", "Your shortcut and its settings are kept", delegate { UpdateApps(hub, one); }).Accent = true;
+                else p.Add("OK", "", delegate { View.Pop(); });
+                if (!newer) p.Add("Download it again", "If the app is damaged", delegate { UpdateApps(hub, one); });
+                View.Push(p);
+            });
+        }
+
+        /// <summary>Downloads apps, after asking to close the ones that are open: Windows can't replace those.</summary>
+        void UpdateApps(GitHub hub, List<GitHubApp> apps)
+        {
+            List<GitHubApp> open = apps.FindAll(delegate(GitHubApp a) { return hub.Running(a).Count > 0; });
+            if (open.Count == 0) { Download(hub, apps); return; }
+            string names = string.Join(", ", open.ConvertAll<string>(delegate(GitHubApp a) { return a.Name; }).ToArray());
+            Ask(names + (open.Count == 1 ? " is open" : " are open"), "It has to close to be updated. Save anything you were doing in it first.", "Close and update", delegate
+            {
+                Background("Closing " + names + "\u2026", "", delegate { foreach (GitHubApp a in open) hub.Close(a); }, delegate { Download(hub, apps); });
+            });
         }
 
         /// <summary>Gives a downloaded app a shortcut, or leaves the one it has as the user made it. Returns its name.</summary>
@@ -1238,46 +1293,49 @@ namespace AppShortcuts
             string notes = "";
             checkedAt = DateTime.UtcNow;
             checking = true;
-            CheckApps();
+            GitHub hub = new GitHub(lib.Root);
+            List<GitHubApp> newer = null;
+            string trouble = "";
             if (asked) { Notice("Checking for updates\u2026", "", null); ShowNotice(); }
             InBackground(delegate
             {
+                try { newer = hub.Updates(); } catch (Exception x) { trouble = x.Message; }
                 latest = Updater.Latest(Updater.Branch);
                 if (latest <= Updater.Installed) return;
                 try { notes = Updater.Notes(Updater.Branch, Updater.Installed); } catch (Exception) { } // nice to have
             }, delegate(Exception error)
             {
                 checking = false;
+                if (newer != null) ShowNewer(hub, newer);
+                bool apps = newer != null && newer.Count == 0 && Directory.Exists(hub.Root) && Directory.GetFiles(hub.Root, "*.date").Length > 0;
                 if (error == null && latest > Updater.Installed)
                     Notice("Update available: version " + latest, (notes == "" ? "" : notes + "\n") + "Your shortcuts are kept. Select to update now.", InstallUpdate);
                 else if (asked && error != null) Notice("Could not check for updates", error.Message + "\nSelect to try again.", delegate { CheckForUpdate(true); });
-                else if (asked) Notice("You have the latest version", "Version " + Updater.Installed + ". Select to hide this.", ClearNotice);
+                else if (asked) Notice("You have the latest version", "Version " + Updater.Installed + "." + (apps ? " Your GitHub apps are up to date too." : trouble != "" ? "\nYour GitHub apps could not be checked: " + trouble + "\n" : "") + " Select to hide this.", ClearNotice);
                 else return;
                 if (asked) ShowNotice();
             });
         }
 
-        /// <summary>Puts a card on the home page if an app that came from GitHub has a newer version there.</summary>
-        void CheckApps()
-        {
-            GitHub hub = new GitHub(lib.Root);
-            List<GitHubApp> newer = null;
-            InBackground(delegate { newer = hub.Updates(); }, delegate(Exception error) { if (error == null) ShowNewer(hub, newer); });
-        }
-
+        /// <summary>Puts a card on the home page, and an arrow on their tiles, if apps from GitHub have a newer version.</summary>
         public void ShowNewer(GitHub hub, List<GitHubApp> newer)
         {
-            appsNotice = null;
-            if (newer.Count > 0)
-            {
-                string names = string.Join(", ", newer.ConvertAll<string>(delegate(GitHubApp a) { return a.Name; }).ToArray());
-                appsNotice = new Item(newer.Count == 1 ? "New version of " + names : "New versions of " + names, "Select to download and install now.", delegate { Download(hub, newer); });
-                appsNotice.Accent = true;
-            }
+            newerApps = newer;
+            Newer(hub);
             if (View.Top != home) return;
             Home();
             View.Relayout();
             View.Reveal();
+        }
+
+        void Newer(GitHub hub)
+        {
+            List<GitHubApp> newer = newerApps;
+            appsNotice = null;
+            if (newer.Count == 0) return;
+            string names = string.Join(", ", newer.ConvertAll<string>(delegate(GitHubApp a) { return a.Name; }).ToArray());
+            appsNotice = new Item(newer.Count == 1 ? "New version of " + names : "New versions of " + names, "Select to download and install now.", delegate { UpdateApps(hub, newer); });
+            appsNotice.Accent = true;
         }
 
         void ShowNotice()

@@ -29,7 +29,8 @@ buttons do; you can also tap it.
 
 - **From GitHub** lists the Windows apps in the public repositories of a GitHub account. Check the ones you want and choose
   **Download**: each gets a shortcut. No sign-in needed. It takes `.exe` and `.zip` files from each repository's newest release
-  that has one; installers are left out. A card on the home page tells you when one of them has a newer version. Downloads are kept in `C:\Users\<you>\AppShortcuts\GitHub`.
+  that has one; installers are left out. A card on the home page and an arrow on its tile tell you when
+  one of them has a newer version. Select the tile and choose **Update**, or **Check for a new version** to look now. Downloads are kept in `C:\Users\<you>\AppShortcuts\GitHub`.
 - **Fix it** (select a shortcut) checks why it doesn't open: something moved, needs administrator, waits for an answer in a hidden
   window, was blocked, and more. It says what it will change before it does. **More > Check all shortcuts** looks at all of them.
 - **Last run** shows whether a script finished or failed. For hidden scripts it also shows what the script said, except for

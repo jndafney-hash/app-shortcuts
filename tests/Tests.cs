@@ -491,6 +491,26 @@ static class Tests
         Eq("all gone again", had, lib.Entries.Count);
         v.PopTo(home);
 
+        // An app from GitHub says on its tile and its page that there is a newer version
+        GitHub hub = new GitHub(lib.Root);
+        string tool = Path.Combine(Path.Combine(hub.Root, "tool"), "Tool.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(tool));
+        File.WriteAllText(tool, "x");
+        Entry fromHub = E("Tool", tool, "", RunMode.Normal);
+        lib.Save(fromHub, null, Web.Letter("Tool"));
+        Eq("not from GitHub without its note", null, hub.MarkOf(tool));
+        File.WriteAllLines(hub.Root + Path.DirectorySeparatorChar + "tool.date", new[] { "2026-01-01T00:00:00Z", "o/tool" });
+        Check("from GitHub", hub.MarkOf(tool) != null && hub.MarkOf(two.Target) == null, "");
+        v.PopTo(home); f.ShowNewer(hub, new List<GitHubApp>());
+        Open(v, "Tool");
+        Eq("can check", "Check for a new version", v.Top.Items[1].Title);
+        v.PopTo(home);
+        f.ShowNewer(hub, new List<GitHubApp>(new[] { new GitHubApp { Name = "Tool", Repo = "tool", FullName = "o/tool", Date = DateTime.UtcNow.AddDays(1) } }));
+        Eq("arrow on the tile", "\u2191", home.Items.Find(delegate(Item i) { return i.Title == "Tool"; }).Badge);
+        Open(v, "Tool");
+        Check("can update", v.Top.Items[1].Title == "Update" && v.Top.Items[1].Accent, v.Top.Items[1].Title);
+        v.PopTo(home);
+        lib.Delete(fromHub);
         f.ShowNewer(new GitHub(dir), new List<GitHubApp>(new[] { new GitHubApp { Name = "TrailerSaver" } }));
         Eq("new version card", "New version of TrailerSaver", home.Items[0].Title);
         f.ShowNewer(new GitHub(dir), new List<GitHubApp>());
@@ -584,6 +604,25 @@ static class Tests
             string exe = hub.Install(a, delegate(int n) { last = n; });
             Check("downloaded " + a.Name, File.Exists(exe) && last == 100 && !hub.Newer(a), exe + " " + last);
             Console.WriteLine("      GitHub: " + exe.Substring(dir.Length));
+            // The same app as an old version that is open: it is noticed, closed and replaced.
+            string mark = hub.MarkOf(exe);
+            Check("knows where it came from", hub.Latest(mark).Url == a.Url && !hub.Updates().Exists(delegate(GitHubApp o) { return o.Repo == a.Repo; }), "");
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) continue;
+            long size = new FileInfo(exe).Length;
+            File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), exe, true);
+            File.SetLastWriteTimeUtc(exe, new DateTime(2026, 1, 1));
+            File.WriteAllLines(mark, new[] { "2026-01-01T00:00:00Z", a.FullName });
+            GitHubApp newer = hub.Updates().Find(delegate(GitHubApp o) { return o.Repo == a.Repo; });
+            Check("finds the new version", newer != null, "");
+            using (Process old = Process.Start(new ProcessStartInfo(exe, "-n 60 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true }))
+            {
+                Thread.Sleep(500);
+                Eq("sees that it is open", 1, hub.Running(newer).Count);
+                hub.Close(newer);
+                Check("closed it", old.HasExited && hub.Running(newer).Count == 0, "");
+            }
+            exe = hub.Install(newer, delegate(int n) { });
+            Check("updated " + a.Name, new FileInfo(exe).Length == size && !hub.Newer(newer), exe);
         }
     }
 

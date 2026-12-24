@@ -747,8 +747,8 @@ namespace AppShortcuts
                     int dot = (int)(30 * k);
                     Rectangle b = new Rectangle(r.Right - dot - (int)(8 * k), r.Top + (int)(8 * k), dot, dot);
                     bool bad = i.Badge == "!";
-                    using (Brush c = new SolidBrush(bad ? Color.FromArgb(242, 150, 48) : Look.Pressed)) g.FillEllipse(c, b);
-                    Draw.Text(g, i.Badge, Draw.Font(17, k, true), b, bad ? Color.FromArgb(20, 22, 28) : Look.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    using (Brush c = new SolidBrush(bad ? Color.FromArgb(242, 150, 48) : i.Badge == "\u2191" ? Look.Accent : Look.Pressed)) g.FillEllipse(c, b);
+                    Draw.Text(g, i.Badge, Draw.Font(17, k, true), b, bad ? Color.FromArgb(20, 22, 28) : i.Badge == "\u2191" ? Look.OnAccent : Look.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 }
                 return;
             }
