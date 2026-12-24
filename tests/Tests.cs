@@ -106,6 +106,12 @@ static class Tests
         Eq("no notes", "", Updater.NotesSince(changes, new Version("1.10.0")));
         Check("this version has notes", Updater.NotesSince(File.ReadAllText("CHANGES.txt"), new Version("1.1.0")).Length > 0, "");
 
+        // Calm Tasks shows this list to the owner, so a version can't ship without one.
+        int build = int.Parse(File.ReadAllText("VERSION").Trim().Replace(".", "")), listed = 0;
+        foreach (object one in (object[])((Dictionary<string, object>)GitHub.Json(File.ReadAllText(".calm/testrun.json")))["cases"])
+            if ((int)((Dictionary<string, object>)one)["build"] == build) listed++;
+        Check("this version has a public test list", listed > 0, "add cases for build " + build + " to .calm/testrun.json");
+
         Input(lib, dir);
 
         string branch = Environment.GetEnvironmentVariable("GITHUB_REF_NAME");

@@ -76,7 +76,7 @@ The editor checks this repository when it opens. If there is a newer version, a 
 select it and it downloads, rebuilds itself and restarts. Your shortcuts are kept. **Check for updates**
 looks right away.
 
-To publish an update, add what's new to `CHANGES.txt`, raise the number in `VERSION`, and merge into `main`. Once the tests
+To publish an update, add what's new to `CHANGES.txt`, add test cases to `.calm/testrun.json` (see `CLAUDE.md`), raise the number in `VERSION`, and merge into `main`. Once the tests
 pass there, GitHub also publishes it under **Releases**.
 
 ## Uninstall

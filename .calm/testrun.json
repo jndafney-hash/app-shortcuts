@@ -1,0 +1,112 @@
+{
+  "rev": 1,
+  "cases": [
+    {
+      "id": "c-150-fix-it",
+      "build": 150,
+      "added": "2026-12-24",
+      "area": "Fix it",
+      "priority": 1,
+      "title": "Fix it repairs a shortcut that doesn't open",
+      "why": "You no longer have to work out what is wrong yourself.",
+      "steps": [
+        "Select the shortcut that didn't launch",
+        "Choose Fix it",
+        "Read what it found, then press Fix it",
+        "Choose Open it now"
+      ],
+      "expect": "It says in plain words what is wrong, fixes what it can, and the shortcut opens. If it can't fix it, it tells you what to do."
+    },
+    {
+      "id": "c-150-script-result",
+      "build": 150,
+      "added": "2026-12-24",
+      "area": "Shortcuts",
+      "priority": 1,
+      "title": "Last run shows how a script went",
+      "why": "Hidden scripts could fail without you knowing.",
+      "steps": [
+        "Select a shortcut that runs a script",
+        "Choose Open and wait for the script to end",
+        "Look at Last run",
+        "Select Last run"
+      ],
+      "expect": "It shows the time and whether the script finished or failed. For a hidden script that doesn't run as administrator, it also shows what the script said."
+    },
+    {
+      "id": "c-150-website",
+      "build": 150,
+      "added": "2026-12-24",
+      "area": "Websites",
+      "priority": 1,
+      "title": "Websites open full screen",
+      "why": "Sites like YouTube work like an app of their own.",
+      "steps": [
+        "Press Y for New shortcut",
+        "Choose Website, then YouTube",
+        "Save it, then choose Open it now"
+      ],
+      "expect": "YouTube opens full screen without browser bars, and you are signed in if you already were in Edge."
+    },
+    {
+      "id": "c-150-github-updates",
+      "build": 150,
+      "added": "2026-12-24",
+      "area": "Home",
+      "priority": 2,
+      "title": "New versions of your GitHub apps show on the home screen",
+      "why": "You can update them without opening the GitHub screen.",
+      "steps": [
+        "Download an app with From GitHub",
+        "Open App Shortcuts again after that app has a newer version",
+        "Select the blue card at the top"
+      ],
+      "expect": "The card names the app. Selecting it downloads and installs the new version."
+    },
+    {
+      "id": "c-150-backup",
+      "build": 150,
+      "added": "2026-12-24",
+      "area": "More",
+      "priority": 2,
+      "title": "Back up and restore your shortcuts",
+      "why": "You keep them after a Windows reset or on a new device.",
+      "steps": [
+        "Press Menu for More",
+        "Choose Back up and pick a folder",
+        "Delete one shortcut",
+        "Choose More, then Restore, and pick the backup"
+      ],
+      "expect": "The deleted shortcut comes back with its name and icon. The ones you still had stay as they were."
+    },
+    {
+      "id": "c-150-tidy",
+      "build": 150,
+      "added": "2026-12-24",
+      "area": "Home",
+      "priority": 2,
+      "title": "Pin, move and group shortcuts",
+      "why": "The ones you use most are easy to reach.",
+      "steps": [
+        "Select a shortcut and choose Pin to the front",
+        "Select another one, choose Group, then New group",
+        "Select a third one, choose Move, then pick a tile"
+      ],
+      "expect": "The pinned one is first and has a star, the group has its own heading, and the moved one sits in front of the tile you picked."
+    },
+    {
+      "id": "c-150-check-all",
+      "build": 150,
+      "added": "2026-12-24",
+      "area": "More",
+      "priority": 3,
+      "title": "Check all shortcuts at once",
+      "why": "Finds broken shortcuts before you need them.",
+      "steps": [
+        "Press Menu for More",
+        "Choose Check all shortcuts"
+      ],
+      "expect": "It says all is good, or lists the shortcuts that need a look and why."
+    }
+  ]
+}
