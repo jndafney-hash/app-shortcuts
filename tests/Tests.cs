@@ -619,7 +619,8 @@ static class Tests
         Finger(v, x, y - 150, Up); Pump(600);
         Check("swipe scrolls and opens nothing", v.Top == p && p.Scroll > 60, v.Top.Title + " " + p.Scroll + " of " + p.Height + " in " + v.Content);
         Finger(v, 50, 36, Down);
-        for (int i = 0; i < 15; i++) { Finger(v, 50, 36, Move); Pump(80); } // a long press must not turn into a right click
+        // A long press must not turn into a right click. Windows lifts a finger that isn't refreshed often enough.
+        for (Stopwatch held = Stopwatch.StartNew(); held.ElapsedMilliseconds < 1500; ) Finger(v, 50, 36, Move);
         Finger(v, 50, 36, Up); Pump(300);
         Eq("tap goes back", "App Shortcuts", v.Top.Title);
         f.Close(); f.Dispose();
