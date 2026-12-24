@@ -1,6 +1,22 @@
 {
-  "rev": 1,
+  "rev": 2,
   "cases": [
+    {
+      "id": "c-160-themes",
+      "build": 160,
+      "added": "2026-12-24",
+      "area": "More",
+      "priority": 1,
+      "title": "Pick a theme",
+      "why": "The app can match your taste, or be easier to read outdoors.",
+      "steps": [
+        "Press Menu for More",
+        "Choose Theme",
+        "Try a few themes",
+        "Close App Shortcuts and open it again"
+      ],
+      "expect": "The colors change right away, everything stays easy to read, and your choice is still there after reopening."
+    },
     {
       "id": "c-150-fix-it",
       "build": 150,

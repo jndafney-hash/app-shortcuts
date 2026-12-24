@@ -425,6 +425,27 @@ static class Tests
         Check("made again", File.Exists(lib.ExeOf(three)), "");
         three = lib.Entries.Find(delegate(Entry e) { return e.Name == "Three"; });
 
+        // Themes: everything readable, and the choice is kept
+        foreach (Theme t in Theme.All)
+        {
+            double worst = 99;
+            foreach (Color on in new[] { t.Back, t.Panel, t.Raised, t.Pressed }) worst = Math.Min(worst, Contrast(t.Text, on));
+            foreach (Color on in new[] { t.Back, t.Panel, t.Raised }) worst = Math.Min(worst, Contrast(t.Dim, on));
+            worst = Math.Min(worst, Contrast(t.OnAccent, t.Accent));
+            Check("readable: " + t.Name, worst >= 4.5, worst.ToString("0.0"));
+            double ring = Math.Min(Math.Min(Contrast(t.Focus, t.Back), Contrast(t.Focus, t.Panel)), Math.Min(Contrast(t.Focus, t.Raised), Contrast(t.Focus, t.Accent)));
+            Check("selection stands out: " + t.Name, ring >= 2.5, ring.ToString("0.0"));
+        }
+        Go(v, Nav.Start); To(v, "Theme"); Go(v, Nav.Select);
+        Eq("current theme", "Midnight  \u2713", v.Top.Current.Title);
+        To(v, "Light"); Go(v, Nav.Select);
+        Eq("new theme", "Light  \u2713", v.Top.Current.Title);
+        Eq("applied", Theme.Find("Light").Back.ToArgb(), f.BackColor.ToArgb());
+        Go(v, Nav.Back);
+        Eq("shown in the menu", "Light", v.Top.Items[0].Detail);
+        v.PopTo(home);
+        using (MainForm next = new MainForm(lib, false)) Eq("kept next time", Theme.Find("Light").Back.ToArgb(), next.BackColor.ToArgb());
+
         // Order and groups
         Func<string> order = delegate { return string.Join(",", home.Items.FindAll(delegate(Item i) { return Array.IndexOf(new[] { "One", "Two", "Three", "Tools" }, i.Title) >= 0; }).ConvertAll<string>(delegate(Item i) { return i.Title; }).ToArray()); };
         Eq("order", "One,Two,Three", order());
@@ -460,6 +481,17 @@ static class Tests
         Eq("new version card", "New version of TrailerSaver", home.Items[0].Title);
         f.ShowNewer(new GitHub(dir), new List<GitHubApp>());
         Eq("card goes away", "New shortcut", home.Items[0].Title);
+    }
+
+    static double Contrast(Color a, Color b)
+    {
+        double x = Light(a), y = Light(b);
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+    }
+    static double Light(Color c)
+    {
+        Func<int, double> part = delegate(int v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); };
+        return 0.2126 * part(c.R) + 0.7152 * part(c.G) + 0.0722 * part(c.B);
     }
 
     static void Open(PageView v, string tile)

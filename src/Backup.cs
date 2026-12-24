@@ -19,6 +19,7 @@ namespace AppShortcuts
                 using (Stream s = z.CreateEntry("shortcuts.xml").Open()) new XmlSerializer(typeof(List<Entry>)).Serialize(s, lib.Entries);
                 Write(z, "profile.txt", Profile);
                 Write(z, "account.txt", new GitHub(lib.Root).Account);
+                Write(z, "theme.txt", Look.Theme.Name);
                 for (int i = 0; i < lib.Entries.Count; i++)
                 {
                     Entry e = lib.Entries[i];
@@ -55,6 +56,8 @@ namespace AppShortcuts
                 string profile = Read(z, "profile.txt"), account = GitHub.CleanAccount(Read(z, "account.txt"));
                 GitHub hub = new GitHub(lib.Root);
                 if (account != null && account != hub.Account) hub.Account = account;
+                string theme = Path.Combine(lib.Root, "theme.txt");
+                if (!File.Exists(theme)) { File.WriteAllText(theme, Read(z, "theme.txt")); Look.Use(Theme.Find(File.ReadAllText(theme))); }
                 for (int i = 0; i < entries.Count; i++)
                 {
                     Entry e = entries[i];

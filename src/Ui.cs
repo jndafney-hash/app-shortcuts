@@ -40,11 +40,59 @@ namespace AppShortcuts
         }
     }
 
+    public class Theme
+    {
+        public string Name, About;
+        public Color Back, Panel, Raised, Pressed, Text, Dim, Accent, OnAccent, Focus;
+
+        Theme(string name, string about, params int[] c)
+        {
+            Name = name; About = about;
+            Back = Of(c[0]); Panel = Of(c[1]); Raised = Of(c[2]); Pressed = Of(c[3]); Text = Of(c[4]); Dim = Of(c[5]); Accent = Of(c[6]); OnAccent = Of(c[7]); Focus = Of(c[8]);
+        }
+        static Color Of(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255); }
+
+        public static readonly Theme[] All = {
+            new Theme("Midnight", "The usual dark blue-gray", 0x181A20, 0x262A34, 0x383E4E, 0x4E5870, 0xECEEF2, 0xACB4C4, 0x1E58B8, 0xFFFFFF, 0xFFFFFF),
+            new Theme("Black", "True black, saves battery on OLED screens", 0x000000, 0x16181D, 0x2A2E38, 0x3E4454, 0xF2F4F8, 0xA8B0C0, 0x1E58B8, 0xFFFFFF, 0xFFFFFF),
+            new Theme("Light", "Easier to read in sunlight", 0xE9EDF4, 0xFFFFFF, 0xD5DFF0, 0xBFCDE6, 0x1A1E28, 0x4A5468, 0x1E58B8, 0xFFFFFF, 0x141824),
+            new Theme("Green", "Dark with console green", 0x0B1410, 0x15241B, 0x234030, 0x30583F, 0xECF5EF, 0xA3BBAB, 0x107C10, 0xFFFFFF, 0x7CE37C),
+            new Theme("Ocean", "Deep blue and cyan", 0x0A1722, 0x12283A, 0x1D4058, 0x28546F, 0xE8F4FA, 0x9DBBCB, 0x0B6E8C, 0xFFFFFF, 0x6BE3FF),
+            new Theme("Violet", "Dark purple, like the app's icon", 0x17122A, 0x261E42, 0x3B2F66, 0x504088, 0xF0ECFA, 0xB6ABD6, 0x6D3FD0, 0xFFFFFF, 0xC9A9FF),
+            new Theme("Sunset", "Warm red and orange", 0x1F1216, 0x33202A, 0x52323A, 0x6E444A, 0xFAEEEA, 0xD0AFA8, 0xB8431A, 0xFFFFFF, 0xFFB86B),
+            new Theme("High contrast", "The strongest colors, for the clearest text", 0x000000, 0x1A1A1A, 0x333333, 0x4D4D4D, 0xFFFFFF, 0xFFFFFF, 0x0050C8, 0xFFFFFF, 0xFFE600),
+        };
+
+        public static Theme Find(string name) { return Array.Find(All, delegate(Theme t) { return Names.Same(t.Name, name); }) ?? All[0]; }
+
+        /// <summary>A small picture of a page in these colors.</summary>
+        public Bitmap Sample()
+        {
+            Bitmap b = new Bitmap(128, 128);
+            using (Graphics g = Graphics.FromImage(b))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                Draw.Box(g, new Rectangle(4, 4, 120, 120), Back, Dim, 3, 22);
+                Draw.Box(g, new Rectangle(22, 22, 38, 38), Panel, Panel, 0, 9);
+                Draw.Box(g, new Rectangle(68, 22, 38, 38), Raised, Focus, 5, 9);
+                Draw.Box(g, new Rectangle(22, 72, 84, 34), Accent, Accent, 0, 9);
+            }
+            return b;
+        }
+    }
+
+    /// <summary>The colors in use.</summary>
     static class Look
     {
-        public static readonly Color Back = Color.FromArgb(24, 26, 32), Panel = Color.FromArgb(38, 42, 52), Raised = Color.FromArgb(56, 62, 78),
-            Pressed = Color.FromArgb(78, 88, 112), Text = Color.FromArgb(236, 238, 242), Dim = Color.FromArgb(172, 180, 196),
-            Accent = Color.FromArgb(30, 88, 184), Focus = Color.FromArgb(255, 255, 255);
+        public static Theme Theme { get; private set; }
+        public static Color Back, Panel, Raised, Pressed, Text, Dim, Accent, OnAccent, Focus;
+        static Look() { Use(Theme.All[0]); }
+
+        public static void Use(Theme t)
+        {
+            Theme = t;
+            Back = t.Back; Panel = t.Panel; Raised = t.Raised; Pressed = t.Pressed; Text = t.Text; Dim = t.Dim; Accent = t.Accent; OnAccent = t.OnAccent; Focus = t.Focus;
+        }
     }
 
     /// <summary>
@@ -68,6 +116,7 @@ namespace AppShortcuts
         {
             lib = library;
             Text = Names.Editor + "  " + Updater.Installed;
+            Look.Use(Theme.Find(File.Exists(ThemeFile) ? File.ReadAllText(ThemeFile).Trim() : ""));
             BackColor = Look.Back;
             AutoScaleMode = AutoScaleMode.None;
             KeyPreview = true;
@@ -421,12 +470,37 @@ namespace AppShortcuts
             });
         }
 
+        // ---- Theme ----
+
+        string ThemeFile { get { return Path.Combine(lib.Root, "theme.txt"); } }
+
+        void ChooseTheme()
+        {
+            Page p = new Page();
+            p.Title = "Theme";
+            Action mark = delegate { foreach (Item i in p.Items) i.Title = i.Title.Replace("  \u2713", "") + (i.Title.Replace("  \u2713", "") == Look.Theme.Name ? "  \u2713" : ""); };
+            foreach (Theme t in Theme.All)
+                p.Add(t.Name, t.About, delegate
+                {
+                    Look.Use(t);
+                    BackColor = Look.Back;
+                    mark();
+                    View.Invalidate();
+                    try { File.WriteAllText(ThemeFile, t.Name); } catch (Exception x) { Tell("The theme could not be saved", x.Message); }
+                }).Picture = t.Sample();
+            mark();
+            p.Selected = Array.IndexOf(Theme.All, Look.Theme);
+            View.Push(p);
+        }
+
         // ---- More ----
 
         void More()
         {
             Page p = new Page();
             p.Title = "More";
+            Item theme = p.Add("Theme", "", ChooseTheme);
+            p.Shown = delegate { theme.Detail = Look.Theme.Name; };
             p.Add("Check all shortcuts", "Finds the ones that can't work and why", CheckAll);
             p.Add("Back up", "All shortcuts, icons and scripts in one file", BackUp);
             p.Add("Restore", "From a file made with Back up", RestoreBackup);

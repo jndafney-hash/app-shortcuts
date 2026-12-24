@@ -35,6 +35,7 @@ buttons do; you can also tap it.
 - **Last run** shows whether a script finished or failed. For hidden scripts it also shows what the script said, except for
   "Administrator" ones. A tile with **!** needs a look.
 - **New shortcut > Website** opens a site full screen without browser bars, with the sign-ins you already have in Edge.
+- **More > Theme** has eight sets of colors, including light, true black and high contrast.
 - **Pin**, **Move** and **Group** keep the home page tidy.
 - **More > Back up** puts shortcuts, icons and scripts in one file; **Restore** adds them again, also on another device.
 - **More > Winhanced** can make a report of how Winhanced stores its apps, with names of files and fields only.

@@ -656,7 +656,7 @@ namespace AppShortcuts
             {
                 float h = Math.Max(40 * k, (float)content.Height * content.Height / Top.Height);
                 float y = content.Top + (content.Height - h) * Top.Scroll / (Top.Height - content.Height);
-                using (Brush b = new SolidBrush(Color.FromArgb(90, 98, 116))) g.FillRectangle(b, Width - 8 * k, y, 4 * k, h);
+                using (Brush b = new SolidBrush(Color.FromArgb(120, Look.Dim))) g.FillRectangle(b, Width - 8 * k, y, 4 * k, h);
             }
             if (Top.Busy)
             {
@@ -731,6 +731,7 @@ namespace AppShortcuts
             if (i.Load != null) Want(i);
             Color fill = i == touched ? Look.Pressed : i.Accent ? Look.Accent : selected ? Look.Raised : Look.Panel;
             Draw.Box(g, r, fill, Look.Focus, selected ? 4 * k : 0, 8 * k);
+            Color text = i.Accent && i != touched ? Look.OnAccent : Look.Text;
             Rectangle inner = Rectangle.Inflate(r, -(int)(16 * k), -(int)(10 * k));
             bool picture = i.Picture != null || i.Load != null;
             if (i.Cells > 0 && Top.Columns == 0)
@@ -738,22 +739,22 @@ namespace AppShortcuts
                 int size = (int)(84 * k);
                 Rectangle at = new Rectangle(r.Left + (r.Width - size) / 2, r.Top + (int)(14 * k), size, size);
                 if (i.Picture != null) g.DrawImage(i.Picture, at);
-                else if (!picture) Draw.Text(g, i.Sign, Draw.Font(64, k, false), at, Look.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-                Draw.Text(g, i.Title, Draw.Font(15, k, true), new Rectangle(r.Left + (int)(6 * k), at.Bottom + (int)(8 * k), r.Width - (int)(12 * k), r.Bottom - at.Bottom - (int)(12 * k)), Look.Text,
+                else if (!picture) Draw.Text(g, i.Sign, Draw.Font(64, k, false), at, text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                Draw.Text(g, i.Title, Draw.Font(15, k, true), new Rectangle(r.Left + (int)(6 * k), at.Bottom + (int)(8 * k), r.Width - (int)(12 * k), r.Bottom - at.Bottom - (int)(12 * k)), text,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
                 if (i.Badge != "")
                 {
                     int dot = (int)(30 * k);
                     Rectangle b = new Rectangle(r.Right - dot - (int)(8 * k), r.Top + (int)(8 * k), dot, dot);
                     bool bad = i.Badge == "!";
-                    using (Brush c = new SolidBrush(bad ? Color.FromArgb(242, 150, 48) : Color.FromArgb(86, 96, 120))) g.FillEllipse(c, b);
+                    using (Brush c = new SolidBrush(bad ? Color.FromArgb(242, 150, 48) : Look.Pressed)) g.FillEllipse(c, b);
                     Draw.Text(g, i.Badge, Draw.Font(17, k, true), b, bad ? Color.FromArgb(20, 22, 28) : Look.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 }
                 return;
             }
             if (i.Cells > 0)
             {
-                Draw.Text(g, i.Title, Draw.Font(i.Title.Length == 1 ? 24 : 17, k, false), r, Look.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                Draw.Text(g, i.Title, Draw.Font(i.Title.Length == 1 ? 24 : 17, k, false), r, text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 return;
             }
             if (i.Check.HasValue)
@@ -762,7 +763,7 @@ namespace AppShortcuts
                 Rectangle at = new Rectangle(inner.Left, r.Top + (r.Height - size) / 2, size, size);
                 Draw.Box(g, at, i.Check.Value ? Look.Accent : Look.Back, i.Check.Value ? Look.Focus : Look.Dim, 2 * k, 6 * k);
                 if (i.Check.Value)
-                    using (Pen pen = new Pen(Look.Text, 4 * k))
+                    using (Pen pen = new Pen(Look.OnAccent, 4 * k))
                         g.DrawLines(pen, new[] { new PointF(at.Left + 8 * k, at.Top + 17 * k), new PointF(at.Left + 15 * k, at.Top + 24 * k), new PointF(at.Left + 27 * k, at.Top + 10 * k) });
                 inner.X += size + (int)(18 * k);
                 inner.Width -= size + (int)(18 * k);
@@ -775,10 +776,10 @@ namespace AppShortcuts
                 inner.Width -= size + (int)(16 * k);
             }
             Font f = Draw.Font(19, k, true);
-            if (i.Detail == "") { Draw.Text(g, i.Title, f, inner, Look.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine); return; }
+            if (i.Detail == "") { Draw.Text(g, i.Title, f, inner, text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine); return; }
             int line = (int)(26 * k);
-            Draw.Text(g, i.Title, f, new Rectangle(inner.Left, inner.Top, inner.Width, line), Look.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
-            Draw.Text(g, i.Detail, Draw.Font(15, k, false), new Rectangle(inner.Left, inner.Top + line, inner.Width, inner.Height - line + (int)(6 * k)), i.Accent ? Color.White : Look.Dim,
+            Draw.Text(g, i.Title, f, new Rectangle(inner.Left, inner.Top, inner.Width, line), text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+            Draw.Text(g, i.Detail, Draw.Font(15, k, false), new Rectangle(inner.Left, inner.Top + line, inner.Width, inner.Height - line + (int)(6 * k)), i.Accent && i != touched ? Look.OnAccent : Look.Dim,
                 i.Lines > 1 ? Draw.Wrap : TextFormatFlags.PathEllipsis | TextFormatFlags.SingleLine);
         }
 

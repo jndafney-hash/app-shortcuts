@@ -1,5 +1,8 @@
 Shown in the editor when an update is offered. Newest first; keep each line short.
 
+1.6.0
+- Eight themes, light and high contrast included: More > Theme
+
 1.5.0
 - Fix it: finds out why a shortcut doesn't open and repairs it
 - See how each script's last run went and what it said
